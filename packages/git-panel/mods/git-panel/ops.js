@@ -113,8 +113,9 @@ const badRemote = (r) => ["push", "forward", "tag-push"].includes(r.op) && (type
 // submodule; a commit keeps its hooks (pre-commit and the rest are expected there).
 const QUIET = ["-c", "core.fsmonitor=false", "-c", "submodule.recurse=false", "-c", "merge.verifySignatures=false"];
 const NO_HOOKS = ["-c", "core.hooksPath=/dev/null", ...QUIET];
-// Transport only over these, as in a terminal (no `ext::` and the like).
-const NET = ["GIT_ALLOW_PROTOCOL=ssh:https:http:git:file", "GIT_TERMINAL_PROMPT=0"];
+// Transport only over these (no `ext::`, and no `file`: a local path too, whose receiving repo
+// would run its own hooks).
+const NET = ["GIT_ALLOW_PROTOCOL=ssh:https:http:git", "GIT_TERMINAL_PROMPT=0"];
 
 // Check the checkout separately so a stale selection can offer Refresh without
 // suggesting it for an operation in progress or an inaccessible checkout.
@@ -178,7 +179,7 @@ export async function perform(r) {
   // save untracked files but leave them in the worktree when it cleans up.
   const stash = (args) => exec("env", [...NO_FETCH, "git", ...NO_HOOKS, "stash", "push", ...args], { ...at, timeout: LONG });
   // A prompt for a password would wait for ever: nobody is there to answer it.
-  const net = (args) => exec("env", [...NET, "git", ...NO_HOOKS, ...args], { ...at, timeout: LONG });
+  const net = (args) => exec("env", [...NET, "git", ...NO_HOOKS, "-c", "push.gpgSign=false", ...args], { ...at, timeout: LONG });
   const done = (result, fallback, note) => (result.code === 0 ? (note ? { note } : {}) : { error: complaint(result, fallback) });
   try {
     if (badRemote(r)) return { error: "That is not a remote's name" };

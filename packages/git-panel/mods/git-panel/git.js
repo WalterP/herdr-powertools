@@ -30,7 +30,7 @@ export const FILTER_REFUSAL = "This repository's own Git config names filter pro
 // an alternate-refs command. Fails closed, as above.
 export async function namesWritePrograms(git) {
   const names = await git(["config", "--show-scope", "--includes", "--get-regexp",
-    "^(filter\\..*\\.(clean|process|smudge)|merge\\..*\\.driver|core\\.(sshcommand|gitproxy|askpass)|credential\\..*helper|remote\\..*\\.(uploadpack|receivepack|vcs)|protocol\\..*\\.allow|gpg\\.(.*\\.)?program|core\\.alternaterefscommand)$"]);
+    "^(filter\\..*\\.(clean|process|smudge)|merge\\..*\\.driver|core\\.(sshcommand|gitproxy|askpass)|credential\\..*helper|remote\\..*\\.(uploadpack|receivepack|vcs)|protocol\\..*\\.allow|gpg\\.(.*\\.)?program|gpg\\.ssh\\.defaultkeycommand|url\\..*\\.(insteadof|pushinsteadof)|core\\.alternaterefscommand)$"]);
   return (names.code !== 0 && names.code !== 1) || /^(local|worktree)\t/m.test(names.stdout);
 }
 export const WRITE_REFUSAL = "Its own Git config names programs that this change would run, so it isn't changed here.";
