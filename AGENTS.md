@@ -1,3 +1,15 @@
+# Rules for this fork (herdrMod) — these come first
+
+This clone is WalterP's fork, kept inside herdrMod (`../AGENTS.md`). Only reviewed packages are used,
+and only through herdrMod's `install.sh`. Over anything below in this file or in `docs/`:
+
+- Never turn on `.githooks` (`core.hooksPath`) and never run `docs/sync-mods.py` or
+  `install-windows.py`: they copy every package, reviewed or not, into the Herdr home.
+- Never push to `upstream`, and never open, comment on, label or close issues or pull requests
+  on GitHub (ours or stefanoginella's) unless the person asks for that exact action.
+- No mod may open a network port (a server, even on 127.0.0.1) or send data off the machine.
+- Upstream changes come in by `git fetch upstream` and a read diff, then a merge into `main`.
+
 # Herdr Power Tools
 
 This repository holds Herdr Power Tools: a layout and its mods for the Herdr app. It is a project of its own, cloned outside the Herdr home. Herdr runs copies of its files in the home (`~/.config/herdr-app`, or `HERDR_APP_HOME`), which `docs/sync-mods.py` puts there.
