@@ -21,6 +21,7 @@ body:
         - Git Diff
         - File Editor
         - Project Search
+        - Issues
         - Go To
         - Go to File
         - File Explorer

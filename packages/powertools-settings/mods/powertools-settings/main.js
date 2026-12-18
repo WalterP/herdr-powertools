@@ -239,10 +239,11 @@ export default class PowerToolsSettings extends View {
   findUsage(cx) {
     const present = (file, mod = "agent-usage") => readTextFile(`${appHome()}/mods/${mod}/${file}`).then(text => text != null, () => false);
     cx.spawn(async cx => {
-      const [installed, claude, pi, spotify, stats, spaces, simple, forecast, database, list] = await Promise.all([
+      const [installed, claude, pi, spotify, stats, spaces, simple, forecast, database, list, issues] = await Promise.all([
         present("mod.json"), present("claude-statusline.mjs"), present("pi-quotas.js"),
         present("mod.json", "spotify-mini"), present("mod.json", "machine-stats"), present("mod.json", "spaces-sidebar"), present("compact.js"),
         present("forecast-schedule.js"), present("mod.json", "database-explorer"), present("mod.json", "mark-agents-unread"),
+        present("mod.json", "issues"),
       ]);
       // Agent tasks are drawn by the agents list, or by the spaces sidebar under its spaces.
       this.available = {
@@ -252,6 +253,7 @@ export default class PowerToolsSettings extends View {
         container_discovery: spaces,
         database_explorer: database,
         agent_tasks: list || spaces,
+        issues,
       };
       this.hasUsage = installed;
       this.usage.helpers = { claude, pi, simple, forecast };
@@ -290,6 +292,9 @@ export default class PowerToolsSettings extends View {
         feature("database_explorer", "Database Explorer", "Browse local databases and run SQL in the current space."),
         feature("container_discovery", "Docker and DDEV in Spaces", "Find and control containers. Agent Usage has its own devcontainer setting."),
         feature("agent_tasks", "Agent tasks", "Show each agent's task list under it, in the agents list or under its space, read from its session log."),
+      ])))
+      .child(v_flex().w_full().child(heading(t, "Right panel")).child(card(t, [
+        feature("issues", "Issues", "Show the open GitHub issues of the focused repository. Needs gh."),
       ])))
       .child(v_flex().w_full().child(heading(t, "Status bar")).child(card(t, [
         feature("spotify_mini", "Spotify Mini", "Show playback controls and enable the player and its shortcuts."),

@@ -476,6 +476,14 @@
                               }
                             }
                           }
+                        },
+                        {
+                          "id": "issues",
+                          "type": "block",
+                          "hidden": true,
+                          "content": {
+                            "mod": "issues"
+                          }
                         }
                       ]
                     }

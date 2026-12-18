@@ -5,6 +5,7 @@ const definitions = [
   { id: "search", mod: "project-search", label: "Search", icon: "mods/workspace-chrome/search.svg", width: 78, open: "project-search.open" },
   { id: "changes", label: "Changes", icon: "mods/changes/changes.svg", width: 86, workspace: true,
     variant: { mod: "git-panel", label: "Git", width: 54 } },
+  { id: "issues", mod: "issues", label: "Issues", icon: "mods/issues/issues.svg", width: 74 },
   { id: "database", mod: "database-explorer", label: "Databases", icon: "mods/database-explorer/database.svg", width: 102 },
 ];
 

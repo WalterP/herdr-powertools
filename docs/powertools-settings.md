@@ -10,9 +10,9 @@ Under **File Explorer**, enter the extensions to open in their system default ap
 
 **Add launcher…** accepts a menu name, a unique ID, and the file or folder targets. For a command, enter each argument on its own line. You can also configure file extensions, search-match arguments, or a macOS bundle identifier. Editing a launcher here keeps its definitions for other operating systems. **Restore defaults…** asks before replacing the list with the built-in presets. [External app file format](external-apps.md)
 
-**Features** controls the background work of [Agent Usage](usage.md), [Machine stats](machine-stats.md), [Database Explorer](database-explorer.md), [Docker and DDEV in Spaces](spaces-sidebar.md), [Agent tasks](unread-agents.md#agent-tasks) and [Spotify Mini](spotify-mini.md). Each starts on when installed and supported. Switch it off to stop new work and hide its controls. An existing command can finish. Turning a feature back on restores your preferences. While Machine stats is on, choose a **Stats refresh** interval of 10, 30 or 60 seconds.
+**Features** controls the background work of [Agent Usage](usage.md), [Machine stats](machine-stats.md), [Database Explorer](database-explorer.md), [Docker and DDEV in Spaces](spaces-sidebar.md), [Agent tasks](unread-agents.md#agent-tasks), the [Issues](issues.md) panel and [Spotify Mini](spotify-mini.md). Each starts on when installed and supported. Switch it off to stop new work and hide its controls. An existing command can finish. Turning a feature back on restores your preferences. While Machine stats is on, choose a **Stats refresh** interval of 10, 30 or 60 seconds.
 
-![Power Tools Settings showing the five feature switches and Stats refresh](images/settings-features.webp)
+![Power Tools Settings showing the feature switches and Stats refresh](images/settings-features.webp)
 
 These choices follow you across layouts. On the first use of the updated Power Tools layout, it imports the choices saved for that layout in **Settings → Look**. Look keeps the appearance and sidebar options. The **Docker and DDEV in Spaces** switch controls the sidebar. To skip Docker when collecting agent usage too, turn off **Agent Usage → Collection → Collect devcontainer usage**.
 
@@ -29,4 +29,4 @@ These choices follow you across layouts. On the first use of the updated Power T
 
 **Show** only changes visibility. Codex, Copilot and Antigravity each have a separate **Check online** switch, off by default. Enabling one allows that CLI to contact its provider here and on connected machines. Simple mode checks this computer only.
 
-**Tab Bar** has **Toolbar labels**: on, the Editor, Files, Search, Git and Databases buttons on the Power Tools tab bar show their names; off, the default, they are icons, each named when you point at it. The tab bar changes at once. A window too narrow for the names shows the icons either way, and one too narrow for the icons hides the buttons, as before.
+**Tab Bar** has **Toolbar labels**: on, the Editor, Files, Search, Git, Issues and Databases buttons on the Power Tools tab bar show their names; off, the default, they are icons, each named when you point at it. The tab bar changes at once. A window too narrow for the names shows the icons either way, and one too narrow for the icons hides the buttons, as before.

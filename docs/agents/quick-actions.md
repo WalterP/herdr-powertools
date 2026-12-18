@@ -19,7 +19,7 @@ This is the standalone Quick Actions mod from PowerMods, adapted for this layout
 - On a remote run, copy the local run file with `hc put` to the captured terminal's machine. Expand variable values in the chosen interpreter's quoting rules. Recheck the project filter at execution time.
 - **Add 2 examples** uses a file icon and appends two predefined presets through the ordinary list save. The agent writer is a separate action.
 - `updatePreview()` runs from `render()`, and its task waits `cx.sleep(0)` before `prepare()`. A plain `await` lets the rest run in another mod's job-queue drain, under that mod's scope. The question's `InputState`s it builds would then belong to that mod and be released when it reloads (see the file-editor notes, `requests()`).
-- Preserve the expected-text write when saving the action list. Only the copy holding the job lease polls running background jobs. The disk files and shared state belong to the user's private configuration.
+- Preserve the expected-text write when saving the action list. Only the copy holding the job lease polls running background jobs. It renews the lease while a check is pending without starting a second check. The disk files and shared state belong to the user's private configuration.
 
 ## Trying it
 

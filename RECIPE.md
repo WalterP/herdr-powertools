@@ -6,7 +6,7 @@ Keep your agents, their code and the change you are reviewing in one Herdr windo
 
 ## What you see
 
-Keep Herdr’s 0.1.19 sheet look. The tab, pane header and program share one rounded sheet whose color follows the program. The 268 px left sidebar has the fold button on top, a usage widget that starts at 62 px and grows with the number of readings, spaces grouped into folders, the Agents list with its count, and the machine menu at the bottom. The 46 px tab bar's active tab joins the sheet. Terminal and mod panes have a 32 px header with the folder and branch, and a softer background when inactive. A resizable 368 px panel on the right of the sheet switches among Files, Git and Search, drawn bare. A 28 px status bar runs under the sheet. Settings → Look offers pane gaps, the sidebar button, space marks, agents and helpers. Keep the separate Agents list by default. Choose **Under their spaces** to show each space’s agents and helpers directly beneath it.
+Keep Herdr’s 0.1.19 sheet look. The tab, pane header and program share one rounded sheet whose color follows the program. The 268 px left sidebar has the fold button on top, a usage widget that starts at 62 px and grows with the number of readings, spaces grouped into folders, the Agents list with its count, and the machine menu at the bottom. The 46 px tab bar's active tab joins the sheet. Terminal and mod panes have a 32 px header with the folder and branch, and a softer background when inactive. A resizable 368 px panel on the right of the sheet switches among Files, Git, Search and Issues, drawn bare. A 28 px status bar runs under the sheet. Settings → Look offers pane gaps, the sidebar button, space marks, agents and helpers. Keep the separate Agents list by default. Choose **Under their spaces** to show each space’s agents and helpers directly beneath it.
 
 ## How it behaves
 
@@ -19,6 +19,7 @@ Keep Herdr’s 0.1.19 sheet look. The tab, pane header and program share one rou
 - Right-click a terminal and choose **Equalize panes** to share the tab’s space evenly among its panes.
 - Press Cmd+Shift+E or click Editor just left of Files to open or close the editor pane. Reopening restores the tab’s last active file and drafts. Cmd-click a source path or use Cmd+O to open a file. Cmd+Shift+F searches across the project. The editor keeps unsaved drafts and asks before saving over a change. Search keeps one undo step per project within its memory budget.
 - Toggle the Git Panel with Ctrl+Cmd+G or the Git button beside Files and Search. Select a commit, stash or working-tree file to read its diff. Review an entire branch from its common ancestor, mark a revision reviewed and copy line notes. The next review can start at that revision. Go to a checked-out branch’s open space or inspect a failed CI step from the panel. Stage and commit in the panel. Cmd+Shift+H disguises names around the content for screen sharing.
+- Open Issues in the same panel to see the repository's open GitHub issues by priority, type, area or what waits on what. Copy one for an agent's prompt. It reads through `gh` and writes nothing.
 
 ## Built from
 

@@ -1,6 +1,6 @@
 # Back and Forward
 
-Click **Back** in the status bar, or press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>←</kbd>, to return to the tab you were using before you switched spaces or jumped to an agent. Herdr restores the pane you last used in that tab, including a file editor or diff pane, and the side panel you had beside it: Files, Search, Git or none. **Forward** (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>→</kbd>) takes you back through the same visits. A dim arrow means there is no visit in that direction.
+Click **Back** in the status bar, or press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>←</kbd>, to return to the tab you were using before you switched spaces or jumped to an agent. Herdr restores the pane you last used in that tab, including a file editor or diff pane, and the side panel you had beside it: Files, Search, Git, Issues, Databases or none. **Forward** (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>→</kbd>) takes you back through the same visits. A dim arrow means there is no visit in that direction.
 
 Right-click either arrow, even a dim one, to see **Recent workspaces**. Each open space you’ve visited appears once, most recent first, with a check beside the current space. Click a name to switch directly to that space’s selected tab and pane. **Back** returns you to the tab you just left.
 

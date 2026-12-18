@@ -95,13 +95,24 @@ export default class QuickActions extends View {
    * (a hidden layout can keep a second runner copy).
    */
   track(cx) {
-    if (this.tracking || !anyRunning() || !holdLease(this.runnerId)) return;
+    // Renew the lease even when the previous check is still waiting for a reply.
+    if (!anyRunning() || !holdLease(this.runnerId) || this.tracking) return;
     this.tracking = true;
-    cx.spawn(async (cx) => {
-      try { await checkJobs(); } catch (e) { console.log(`quick-actions: ${e?.message ?? e}`); }
+    try {
+      cx.spawn(async (cx) => {
+        try {
+          await checkJobs();
+        } catch (e) {
+          console.log(`quick-actions: ${e?.message ?? e}`);
+        } finally {
+          this.tracking = false;
+          cx.notify();
+        }
+      });
+    } catch (e) {
       this.tracking = false;
-      cx.notify();
-    });
+      console.log(`quick-actions: ${e?.message ?? e}`);
+    }
   }
 
   /** Keeps the last terminal that had the focus, and says that the runner is on the screen. */

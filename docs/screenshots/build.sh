@@ -78,6 +78,10 @@ if [ "\$1 \$2" = "run view" ]; then
   esac
   exit
 fi
+case " \$* " in
+  *" -q .url "*) echo https://github.com/example/herdr-app; exit ;;
+  " api graphql "*" owner=example "*) cat $DEMO/gh/issues.json; exit ;;
+esac
 case "\$1" in repo|pr|run|release) cat $DEMO/gh/\$1.json ;; *) exit 1 ;; esac
 X
 chmod +x "$DEMO"/bin/*
@@ -467,6 +471,38 @@ cat > "$DEMO/gh/jobs.json" <<'X'
 {"jobs":[{"databaseId":107,"name":"Unit tests","status":"completed","conclusion":"failure","steps":[{"number":1,"name":"Checkout","conclusion":"success"},{"number":2,"name":"Install dependencies","conclusion":"success"},{"number":3,"name":"Run tests","conclusion":"failure"}]}]}
 X
 printf 'Unit tests\tRun tests\t%s\n' 'FAIL initials.test.mjs' 'Expected "NH", received "N".' '1 test failed, 18 passed.' > "$DEMO/gh/failed.log"
+
+# The Issues panel's: open issues that wait on each other, and its view, which a shell can't choose.
+py - "$DEMO/gh/issues.json" "$now" <<'P'
+import json, sys
+from datetime import datetime, timezone
+out, now = sys.argv[1], int(sys.argv[2])
+colors = {"bug": "d73a4a", "feature": "a2eeef", "documentation": "0075ca", "performance": "fbca04", "blocked: upstream": "d4c5f9",
+          "priority:P1": "d93f0b", "priority:P2": "fbca04", "priority:P3": "c2e0c6", "area:editor": "5319e7", "area:git": "1d76db"}
+# number, title, labels, hours since it changed, comments, assignee, waits on, sub-issues (done, all)
+rows = [
+    (58, "Draw the minimap beside the text", ["feature", "priority:P1", "area:editor"], 2, 3, "noor", [51], None),
+    (51, "Tell a mod how far the editor has scrolled", ["feature", "priority:P1", "area:editor"], 5, 1, "noor", [], None),
+    (57, "One-word author names show a single initial", ["bug", "priority:P1", "area:git"], 1, 2, "robin", [], None),
+    (49, "Export the shown usage range", ["feature", "priority:P2"], 20, 4, "mika", [], (1, 3)),
+    (55, "Read a repository's refs once, not for every view", ["performance", "priority:P2", "area:git"], 28, 0, None, [], None),
+    (44, "Say what each panel reads on another machine", ["documentation", "priority:P3"], 70, 1, None, [], None),
+    (38, "Keep the caret while a file is reloaded", ["bug", "priority:P2", "blocked: upstream", "area:editor"], 120, 5, None, [], None),
+]
+titles = {r[0]: r[1] for r in rows}
+at = lambda hours: datetime.fromtimestamp(now - hours * 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+ref = lambda n: {"number": n, "state": "OPEN", "title": titles[n], "url": f"https://github.com/example/herdr-app/issues/{n}", "repository": {"nameWithOwner": "example/herdr-app"}}
+nodes = [{"number": n, "title": title, "url": f"https://github.com/example/herdr-app/issues/{n}", "body": "", "createdAt": at(hours + 200), "updatedAt": at(hours),
+          "issueType": None, "comments": {"totalCount": comments}, "assignees": {"nodes": [{"login": who}] if who else []},
+          "labels": {"nodes": [{"name": l, "color": colors[l]} for l in labels]}, "blockedBy": {"nodes": [ref(w) for w in waits]},
+          "blocking": {"nodes": [ref(r[0]) for r in rows if n in r[6]]}, "parent": None,
+          "subIssuesSummary": {"completed": sub[0], "total": sub[1]} if sub else {"completed": 0, "total": 0}}
+         for n, title, labels, hours, comments, who, waits, sub in rows]
+json.dump({"data": {"repository": {"nameWithOwner": "example/herdr-app", "labels": {"nodes": [{"name": l} for l in colors]},
+           "issues": {"totalCount": len(nodes), "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}}}}, open(out, "w"))
+P
+mkdir -p "$A/data/issues"
+printf '{\n  "views": "{\\"example/herdr-app\\":\\"flow\\"}"\n}\n' > "$A/data/issues/store.json"
 
 # ---- usage: a year of fake sessions, so that the sidebar's widget has something to say from the start ----
 node "$SHOTS/gen-usage.mjs" "$DEMO/home"

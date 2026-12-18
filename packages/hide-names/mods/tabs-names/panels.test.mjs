@@ -24,6 +24,18 @@ test("Herdr's Changes keeps its own label and does not qualify for the Git short
   assert.notEqual(buttons[1].mod, "git-panel");
 });
 
+test("Issues stands after Git, only while its block shows its mod and is not hidden", () => {
+  const issues = { id: "issues", content: { mod: "issues" } }, database = { id: "database", content: { mod: "database-explorer" } };
+  const { buttons, enabled } = panelTools({ children: [files, changes, database, search, issues] }, null);
+  assert.deepEqual(buttons.map(b => b.label), ["Files", "Search", "Git", "Issues", "Databases"]);
+  assert.ok(enabled.has("issues"), "a space's choice of it is restored");
+  for (const child of [{ ...issues, hidden: true }, { id: "issues", content: { mod: "other" } }]) {
+    const off = panelTools({ children: [files, child] }, ["files", "issues"]);
+    assert.deepEqual(off.buttons.map(b => b.id), ["files"]);
+    assert.ok(!off.enabled.has("issues"));
+  }
+});
+
 test("workspace switches apply to Files and Changes and preserve custom choices", () => {
   const { buttons, enabled } = panelTools(body, ["custom"]);
   assert.deepEqual(buttons.map(b => b.id), ["search"]);

@@ -184,7 +184,7 @@ test("Features switches share choices across layouts and keep the interval throu
     toggle: (_t, id, label, on, click) => controls.set(id, { on, click }),
     segmented: (_t, id, choices, value, click) => controls.set(id, { choices, value, click }),
   });
-  const keys = ["machine_stats", "spotify_mini", "agent_usage", "container_discovery", "agent_tasks"];
+  const keys = ["machine_stats", "spotify_mini", "agent_usage", "container_discovery", "agent_tasks", "issues"];
   mod.available = Object.fromEntries(keys.map(k => [k, true]));
   mod.platform = "macos";
   mod.features({});

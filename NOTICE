@@ -23,8 +23,8 @@ licensed under the Apache License, Version 2.0:
   block `mark-agents-unread`, in place of `sheet-side`; its Files block shows
   `file-explorer` instead of `files`, and its Changes block `git-panel`
   instead of `changes`. It also has two blocks of its own for
-  `project-search` (the Search panel, and one that only takes a key), the
-  Usage widget, and a status row. Its tab bar, pane headers, sidebar top and
+  `project-search` (the Search panel, and one that only takes a key), one
+  for `issues`, the Usage widget, and a status row. Its tab bar, pane headers, sidebar top and
   foot, and status bar show `tabs-names`, `pane-names`, `side-names` and
   `hide-names`, and its notifications are drawn by `toast-names`.
 

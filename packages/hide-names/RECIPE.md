@@ -6,7 +6,7 @@ Disguise the project names around a terminal during a screen share. One shortcut
 
 ## What you see
 
-The tab bar offers Files, Search and Git when the layout contains those panels. With File Editor installed, place Editor just left of Files. Clicking it or pressing Cmd+Shift+E toggles the tab’s editor pane. Highlight Editor when the pane is open and restore the previous files and drafts on reopening. Ctrl+Cmd+G toggles the Git panel. Ctrl+Cmd+D toggles the Databases panel while Database Explorer is installed and switched on. Keep Herdr's existing tab strip, pane headers, status bar and notification cards in their usual positions. Substitute plausible names for named tabs, project folders, machines and topic branches. Preserve the branch prefix, numbered tabs and common names such as main. The matching sidebar and usage tools follow the same switch when installed.
+The tab bar offers Files, Search, Git, Issues and Databases when the layout shows those panels. With File Editor installed, place Editor just left of Files. Clicking it or pressing Cmd+Shift+E toggles the tab’s editor pane. Highlight Editor when the pane is open and restore the previous files and drafts on reopening. Ctrl+Cmd+G toggles the Git panel. Ctrl+Cmd+D toggles the Databases panel while Database Explorer is installed and switched on. Keep Herdr's existing tab strip, pane headers, status bar and notification cards in their usual positions. Substitute plausible names for named tabs, project folders, machines and topic branches. Preserve the branch prefix, numbered tabs and common names such as main. The matching sidebar and usage tools follow the same switch when installed.
 
 ## How it behaves
 

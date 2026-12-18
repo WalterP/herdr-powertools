@@ -70,6 +70,13 @@
       {"crop": [1021, 71, 490, 897], "at": [828, 108], "width": 389}
     ]
   },
+  "issues": {
+    "caption": "See what is ready to start and hand it to an agent.",
+    "shots": [
+      {"crop": [80, 130, 746, 900], "at": [578, 150], "width": 480},
+      {"crop": [872, 70, 688, 980], "at": [806, 96], "width": 430}
+    ]
+  },
   "powertools-settings": {
     "caption": "Choose features, external apps and usage settings.",
     "shots": [
