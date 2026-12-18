@@ -636,7 +636,7 @@ test("a tab's menu opens the file's history in the diff pane, named as git has t
   const choose = async () => { editor.tabAction("history", d, cx); await settle(); };
   await choose();
   // Asked of git in the file's folder, on the file's machine: the path may reach it by a link.
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), ["git", ["rev-parse", "--show-toplevel", "--show-prefix"], { cwd: "/link/to/src/deep", on: "remote", timeout: 10000 }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), ["env", ["GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1", "git", "--no-optional-locks", "rev-parse", "--show-toplevel", "--show-prefix"], { cwd: "/link/to/src/deep", on: "remote", timeout: 10000 }]);
   assert.deepEqual(JSON.parse(JSON.stringify(commands.at(-1))), ["pane.split", { pane: "editor", direction: "down", mod: "git-diff", props: { tab: "tab" } }]);
   const [key, { at, ...request }] = JSON.parse(JSON.stringify(sent.at(-1)));
   assert.equal(key, "git-diff.open");

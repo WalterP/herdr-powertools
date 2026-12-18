@@ -827,7 +827,9 @@ export default class FileEditor extends View {
     if (!d?.state || d.readonly || d.heading || Date.now() - d.headAt < HEAD_EVERY) return;
     d.heading = true; d.headAt = Date.now();
     const path = d.path, here = () => this.docs.includes(d) && d.path === path;
-    const git = (...args) => exec("git", args, { cwd: path.slice(0, path.lastIndexOf("/")) || "/", on: d.on, timeout: 10000 });
+    // herdrMod fork: no transport (a partial clone would fetch a missing blob, running the repo's
+    // ssh command), no fsmonitor, no lock.
+    const git = (...args) => exec("env", ["GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1", "git", "--no-optional-locks", "-c", "core.fsmonitor=false", ...args], { cwd: path.slice(0, path.lastIndexOf("/")) || "/", on: d.on, timeout: 10000 });
     cx.spawn(async cx => {
       try {
         const at = await git("rev-parse", "--verify", "--quiet", `HEAD:./${d.name}`);
@@ -1552,7 +1554,7 @@ export default class FileEditor extends View {
     cx.spawn(async cx => {
       let top = null, prefix = "";
       try {
-        const r = await exec("git", ["rev-parse", "--show-toplevel", "--show-prefix"], { cwd: path.slice(0, path.lastIndexOf("/")) || "/", on: d.on, timeout: 10000 });
+        const r = await exec("env", ["GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1", "git", "--no-optional-locks", "rev-parse", "--show-toplevel", "--show-prefix"], { cwd: path.slice(0, path.lastIndexOf("/")) || "/", on: d.on, timeout: 10000 }); // herdrMod fork: no transport
         const lines = r.code === 0 ? r.stdout.split(/\r?\n/) : [];
         if (lines[0]) { top = lines[0]; prefix = lines[1] ?? ""; }
       } catch { /* no git, or the machine is away */ }
