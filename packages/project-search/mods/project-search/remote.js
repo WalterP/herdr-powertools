@@ -33,7 +33,7 @@ part|done)
   # interrupted save or a full disk never leaves it cut short. A link keeps the in-place write.
   if [ -L "$2" ]; then cat "$3" > "$2"; code=$?
   elif [ "$5" = absent ]; then mv -f "$3" "$2"; code=$?
-  else cp -p "$2" "$3.w" && cat "$3" > "$3.w" && mv -f "$3.w" "$2"; code=$?; rm -f "$3.w"
+  else w=$(mktemp "$3.XXXXXX") && cp -p "$2" "$w" && cat "$3" > "$w" && mv -f "$w" "$2"; code=$?; [ -n "$w" ] && rm -f "$w"
   fi
   rm -f "$3"
   exit $code ;;

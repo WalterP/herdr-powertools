@@ -160,7 +160,7 @@ export default class GoToFile extends View {
       return { path, dir: b ? path.slice(0, b - 1) : "", pieces: pieces ?? [{ text: path.slice(b), hit: false }], late: this.late.has(path) };
     };
     if (q.terms.length) {
-      const found = match.rank(ix, q.terms, match.SHOWN, this.late);
+      const found = match.rank(ix, q.terms, match.SHOWN, this.late, q.caps);
       this.rows = found.rows.map((i) => row(ix.paths[i], match.pieces(ix, i, q.terms)));
       this.total = found.total;
       return;

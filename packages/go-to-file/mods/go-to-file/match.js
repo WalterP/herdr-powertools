@@ -22,7 +22,9 @@ export function parse(text) {
   // A colon typed before its number is not part of the name.
   else words = words.replace(/:+$/, "");
   const terms = words.toLowerCase().split(/\s+/).map((w) => w.replace(/^\.\//, "")).filter(Boolean);
-  return { terms, line, column };
+  // herdrMod fork: a word typed in capitals ("FTO") also matches a name's word initials.
+  const caps = new Set(words.split(/\s+/).filter((w) => w.length >= 2 && /^[A-Z0-9]+$/.test(w)).map((w) => w.toLowerCase()));
+  return { terms, line, column, caps };
 }
 
 // What the listing program said (ops.js): the repository's top folder and the folder asked,
@@ -123,6 +125,20 @@ function score(s, b, term, deep, out) {
 
 const better = (a, b) => b.v - a.v || a.i - b.i;
 
+// herdrMod fork: the first letter of each word of a name, in lower case: after a separator,
+// or a capital after a small letter or digit (FileTransferOrder.java: "ftoj").
+export function initials(name) {
+  let out = "";
+  for (let i = 0; i < name.length; i++) {
+    const c = name[i], prev = name[i - 1];
+    if (/[A-Za-z0-9]/.test(c) && (i === 0 || /[^A-Za-z0-9]/.test(prev) || (/[A-Z]/.test(c) && /[a-z0-9]/.test(prev)))) out += c;
+  }
+  return out.toLowerCase();
+}
+// What initials that begin with the word are worth: above any match in the name, as a word typed
+// in capitals asks for initials.
+const INITIALS = 1500;
+
 // The best `most` files of `ix` for the words `terms`, best first (with no words: the first
 // ones), and how many match at all: { rows: [index into ix.paths], total }. `recent`: a Set of
 // paths opened lately.
@@ -132,7 +148,7 @@ const better = (a, b) => b.v - a.v || a.i - b.i;
 // in a text is the one fast thing (`indexOf`). So the paths are one text, and the longest word
 // is looked for there, letter by letter: a line that lacks one of its letters is never looked
 // at, and only a line that has them all in order is given its points.
-export function rank(ix, terms, most = SHOWN, recent = null) {
+export function rank(ix, terms, most = SHOWN, recent = null, caps = null) {
   const { paths, lower, base, blob, line } = ix, deep = terms.map((t) => t.includes("/"));
   if (!terms.length) return { rows: paths.slice(0, most).map((_, i) => i), total: paths.length };
   const word = terms.reduce((a, b) => (b.length > a.length ? b : a)), n = paths.length;
@@ -162,7 +178,8 @@ export function rank(ix, terms, most = SHOWN, recent = null) {
     }
     let sum = 0;
     for (let t = 0; t < terms.length; t++) {
-      const v = score(s, base[i], terms[t], deep[t], null);
+      let v = score(s, base[i], terms[t], deep[t], null);
+      if (caps?.has(terms[t]) && initials(paths[i].slice(base[i])).startsWith(terms[t])) v = Math.max(v, INITIALS);
       if (v < 0) { sum = -1; break; }
       sum += v;
     }

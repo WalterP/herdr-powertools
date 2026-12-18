@@ -255,3 +255,14 @@ test("the last answer stays on screen while the next is awaited", async () => {
   assert.equal(says(), "Looking…");
   assert.deepEqual(calls[1].args[2], ["rea"]);
 });
+
+// herdrMod fork: capitals match a name's word initials.
+test("a word in capitals finds a file by its word initials", () => {
+  const ix = match.index(["docs/fto.md", "src/footer/Toolbar.js", "src/io/FileTransferOrder.java", "src/io/FooterTools.js"]);
+  const q = match.parse("FTO");
+  assert.deepEqual([...q.caps], ["fto"]);
+  assert.equal(ix.paths[match.rank(ix, q.terms, 5, null, q.caps).rows[0]], "src/io/FileTransferOrder.java");
+  assert.equal(match.initials("FileTransferOrder.java"), "ftoj");
+  // In lower case it is an ordinary word: the file named so wins.
+  assert.equal(ix.paths[match.rank(ix, match.parse("fto").terms, 5).rows[0]], "docs/fto.md");
+});

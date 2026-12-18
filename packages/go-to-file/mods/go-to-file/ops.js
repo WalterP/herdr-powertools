@@ -33,7 +33,14 @@ const PER = 12, PROJECTS = 40;
 // 127: there is no ripgrep.
 const LIST = `command -v rg >/dev/null 2>&1 || exit 127
 n=$1; c=$2; preferred=$3; s=$4; shift 4
-if top=$(git rev-parse --show-toplevel 2>/dev/null); then pre=$(git rev-parse --show-prefix 2>/dev/null); cd "$top" || exit 1; else top=; pre=; fi
+if top=$(git rev-parse --show-toplevel 2>/dev/null); then
+  # herdrMod fork: the outermost repository around the folder (never the home folder or /), so a
+  # wrapper and the repositories inside it are one project.
+  while up=$(cd "$top/.." 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) && [ "$up" != "$HOME" ] && [ "$up" != / ]; do top=$up; done
+  here=$(pwd -P); top=$(cd "$top" && pwd -P) || exit 1
+  case "$here/" in "$top/"*) pre=\${here#"$top"}; pre=\${pre#/}; [ -n "$pre" ] && pre="$pre/" ;; *) pre= ;; esac
+  cd "$top" || exit 1
+else top=; pre=; fi
 narrow() { if [ $# -eq 0 ]; then cat; else p=$1; shift; rg --ignore-case --no-line-number --no-filename --color never --regexp "$p" - | narrow "$@"; fi; }
 take() {
   if [ -z "$preferred" ]; then head -n "$n"; return; fi
@@ -54,7 +61,15 @@ sample() {
     END { printf "go-to-file:all %d %d\\n", NR, bytes | "cat 1>&2" }
   '
 }
-{ printf '%s\\n%s\\n' "$top" "$pre"; rg --files --hidden --glob '!.git' --path-separator / ./ 2>/dev/null | narrow "$@" | take | order | sample; echo; } | head -c "$c"`;
+# herdrMod fork: each repository inside the project lists its own files (a wrapper's .gitignore
+# leaves out the clones inside it), under its folder; a file listed twice (a submodule) once.
+files() {
+  rg --no-config --files --hidden --glob '!.git' --path-separator / ./ 2>/dev/null
+  [ -n "$top" ] || return 0
+  find . -maxdepth 5 \\( -path ./.git -o -name node_modules -o -name vendor -o -name .venv -o -name target \\) -prune -o -name .git -print -prune 2>/dev/null |
+  while IFS= read -r g; do d=\${g%/.git}; (cd "$d" && rg --no-config --files --hidden --glob '!.git' --path-separator / ./ 2>/dev/null | D=$d LC_ALL=C awk '{ print ENVIRON["D"] substr($0, 2) }'); done
+}
+{ printf '%s\\n%s\\n' "$top" "$pre"; files | LC_ALL=C awk '!seen[$0]++' | narrow "$@" | take | order | sample; echo; } | head -c "$c"`;
 
 // Whether the whole list, of `all` bytes, is worth fetching after a sample of `got` bytes
 // that took `ms`. The sample's time is mostly the round trip on a fast link, so this takes
