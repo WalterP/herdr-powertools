@@ -98,7 +98,9 @@ export function nameError(name) {
 
 // Never onto something else: 17. Only a change of case ($3) may find its target there, and
 // only as the same file (`-ef`), which is what it finds where names ignore case.
-const MOVE = 'if { [ -e "$2" ] || [ -L "$2" ]; } && ! { [ "$3" = case ] && [ "$1" -ef "$2" ]; }; then exit 17; fi; [ -e "$1" ] || [ -L "$1" ] || exit 18; mv -- "$1" "$2"';
+const MOVE = 'if { [ -e "$2" ] || [ -L "$2" ]; } && ! { [ "$3" = case ] && [ "$1" -ef "$2" ]; }; then exit 17; fi; [ -e "$1" ] || [ -L "$1" ] || exit 18; '
+  // herdrMod fork: -n, so what appeared at the target meanwhile is never replaced (nor entered).
+  + 'if [ "$3" = case ]; then mv -- "$1" "$2"; else mv -n -- "$1" "$2" && { [ ! -e "$1" ] && [ ! -L "$1" ]; } || exit 17; fi';
 
 // A new, empty file at $1, or a folder ($3 = dir), in the folder $2 (gone: 20). Never onto
 // something else (17): the check is for the message, and `mkdir` and the no-clobber create are
@@ -154,8 +156,11 @@ const macos = () => window()?.platform === "macos";
 
 // The Trash and the system's file clipboard: macOS's (AppKit) and Windows' (the Recycle Bin and
 // File Explorer's clipboard, through PowerShell), for files on this computer.
-export const canTrash = (on) => !on && (macos() || windows());
-export const canShare = canTrash;
+// herdrMod fork: Linux too, through `gio trash` (the desktop's own Trash), so a delete there is not
+// for good. gio says nothing of where the item went, so it has no undo here: the Trash has it.
+const linux = () => window()?.platform === "linux" || Boolean(settings()?.wsl);
+export const canTrash = (on) => !on && (macos() || windows() || linux());
+export const canShare = (on) => !on && (macos() || windows());
 
 // What the system calls them, for the menu and the toasts.
 export const trashName = () => (window()?.platform === "windows" ? "Recycle Bin" : "Trash");
@@ -326,6 +331,10 @@ export async function perform(r) {
         if (done.code === 23) return { error: `Its drive has no Recycle Bin, so Windows would delete “${base(r.from)}” for good: it was left as it is` };
         if (done.code === 24) return { title: `Kept “${base(r.from)}”`, error: "Nothing was deleted" };
         return done.code === 0 ? { trashed: done.stdout.trim() || null } : { error: done.stderr.trim() || "It could not be moved to the Recycle Bin" };
+      }
+      if (!macos()) {
+        const done = await exec("gio", ["trash", "--", abs(r.from)]);
+        return done.code === 0 ? { trashed: null } : { error: done.stderr.trim() || "It could not be moved to the Trash" };
       }
       // The system's own, by its path: another `trash` on the PATH may not take `-v`, or not as this.
       const done = await exec("/usr/bin/trash", ["-v", abs(r.from)]);

@@ -23,10 +23,17 @@
 // keys and passes nothing on, so they come as commands; Enter is the field's own `submit`.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, theme, props, closeOverlay, run, shared, setShared, nextCommand, checking } from "herdr";
+import { spaces, panes, focused, theme, props, closeOverlay, run, shared, setShared, nextCommand, checking, hc } from "herdr";
 import * as match from "./match.js";
 import * as ops from "./ops.js";
 import * as fieldKeys from "./fieldkeys.js";
+
+// herdrMod fork: the folder of the program running in `terminal`, or null.
+async function liveFolder(terminal) {
+  if (!terminal) return null;
+  try { return JSON.parse((await hc(["get", terminal, "--json"])).stdout)?.foreground?.cwd || null; }
+  catch { return null; }
+}
 
 // The mod that shows a file, one pane a tab, and what it reads in shared state (its header).
 const EDITOR = "file-editor";
@@ -96,14 +103,19 @@ export default class GoToFile extends View {
       cwd = around?.cwd ?? (file ? file.slice(0, file.lastIndexOf("/")) || "/" : terminals[0]?.cwd ?? null);
     }
     if (this.pin) return { tab, pane: f?.pane ?? null, ...this.pin, file: null };
-    return { tab, pane: f?.pane ?? null, cwd: cwd || space?.folder || null, on, file };
+    // herdrMod fork: the terminal the folder came from, to ask for its running program's own.
+    const terminal = pane?.mod ? null : (pane?.terminal ?? f?.terminal ?? null);
+    return { tab, pane: f?.pane ?? null, cwd: cwd || space?.folder || null, on, file, terminal };
   }
 
   load(cx) {
-    const { cwd, on } = this.from;
+    let { cwd, on } = this.from;
     if (!cwd) { this.error = "There is no folder here to list"; return; }
     this.loading = true;
     cx.spawn(async (cx) => {
+      // herdrMod fork: Herdr's folder for a terminal is the shell's last report; a program started
+      // with `cd repo && claude` runs elsewhere, and herdr-core knows its own folder.
+      if (this.from.terminal) cwd = (await liveFolder(this.from.terminal)) ?? cwd;
       let got;
       try { got = await ops.list(cwd, on); } catch (e) { got = { error: String(e?.message ?? e) }; }
       this.loading = false;

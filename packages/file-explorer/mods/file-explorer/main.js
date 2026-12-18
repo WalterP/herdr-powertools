@@ -19,7 +19,7 @@
 // Modified from Herdr's `files` mod (version 0.1.16, Apache-2.0): see NOTICE at the repository root.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, watchFolder, pickFiles, theme, settings, window, props, layout, openOverlay, notify, nextCommand, keys, checking, run, shared, setShared } from "herdr";
+import { spaces, panes, focused, exec, hc, watchFolder, pickFiles, theme, settings, window, props, layout, openOverlay, notify, nextCommand, keys, checking, run, shared, setShared } from "herdr";
 import Menu, { any } from "./menu.js";
 import Naming from "./naming.js";
 import Confirm, { askToDelete } from "./confirm.js";
@@ -129,16 +129,35 @@ const undoKey = () => keyOf(`${MOD}.undo`);
 // first terminal's, else the space's first terminal's. The space's `folder` is the last
 // resort: it is where the space was made, often another project.
 const held = new Map();
+// herdrMod fork: Herdr's folder for a terminal is the shell's last report: a program started with
+// `cd repo && claude` runs elsewhere. herdr-core knows the running program's own folder: asked at
+// most every LIVE_MS per terminal, in the background; until it answers, Herdr's.
+const LIVE_MS = 2000, live = new Map(); // terminal -> { cwd, at, asking }
+function liveFolder(terminal, reported) {
+  if (!terminal || !reported) return reported;
+  let seen = live.get(terminal);
+  if (!seen) live.set(terminal, (seen = { cwd: null, at: 0, asking: false }));
+  if (!seen.asking && Date.now() - seen.at > LIVE_MS) {
+    seen.asking = true;
+    hc(["get", terminal, "--json"])
+      .then((r) => { try { seen.cwd = JSON.parse(r.stdout)?.foreground?.cwd || null; } catch { seen.cwd = null; } })
+      .catch(() => {})
+      .finally(() => { seen.asking = false; seen.at = Date.now(); });
+  }
+  return seen.cwd ?? reported;
+}
 function terminalFolder(space, tab) {
   const all = panes().filter(p => p.terminal && p.cwd), tabs = new Set((space?.tabs ?? []).map(t => t.id));
-  return (all.find(p => p.tab === tab) ?? all.find(p => tabs.has(p.tab)))?.cwd ?? null;
+  const p = all.find(p => p.tab === tab) ?? all.find(p => tabs.has(p.tab));
+  return p ? liveFolder(p.terminal, p.cwd) : null;
 }
 function location() {
   const space = spaces().find(s => s.active), f = focused();
   const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
   if (pane?.mod && held.has(pane.tab)) return held.get(pane.tab);
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  const at = { cwd: pane?.cwd || f?.cwd || terminalFolder(space, pane?.tab ?? f?.tab) || space?.folder, on, space: space?.id };
+  const own = pane && !pane.mod ? liveFolder(pane.terminal, pane.cwd) : f?.pane === null ? liveFolder(f.terminal, f.cwd) : null;
+  const at = { cwd: own || pane?.cwd || f?.cwd || terminalFolder(space, pane?.tab ?? f?.tab) || space?.folder, on, space: space?.id };
   if (pane && !pane.mod) held.set(pane.tab, at);
   return at;
 }
@@ -190,6 +209,12 @@ async function directory(path, on) {
   return out;
 }
 
+// herdrMod fork: whether the repo's own (local or worktree) config names filter programs.
+async function namesFilterPrograms(root, on) {
+  const r = await exec("git", ["config", "--show-scope", "--includes", "--get-regexp", "^filter\\..*\\.(clean|process|smudge)$"], { cwd: root, on }).catch(() => null);
+  return !r || (r.code !== 0 && r.code !== 1) || /^(local|worktree)\t/m.test(r.stdout);
+}
+
 async function gitRoot(cwd, on, atRoot = false) {
   const args = ["rev-parse", "--show-toplevel"];
   if (atRoot) args.push("--show-prefix");
@@ -228,7 +253,11 @@ async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, 
         try {
           // Writes nothing under .git (index lock, fsmonitor cookie): the folder watch would see it.
           // An ignored folder is listed alone ("!! node_modules/"), not file by file.
-          next.status = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignored=matching"], { cwd: root, on });
+          // herdrMod fork: a repo whose own config names filter programs is not scanned (status would
+          // run them); no submodule work trees; no transport.
+          next.status = await namesFilterPrograms(root, on)
+            ? { code: 1, stdout: "", stderr: "This repository's own Git config names filter programs, so it isn't read here." }
+            : await exec("env", ["GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1", "git", "--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=dirty"], { cwd: root, on });
         } catch (error) {
           next.error = error;
         } finally {
