@@ -52,18 +52,29 @@ const ICON = (name) => `mods/${MOD}/${name}.svg`;
 const CHROME = (name) => `mods/workspace-chrome/${name}.svg`;
 // A read writes nothing under .git: the pane watches that folder. And a path is that file and
 // no other: without `--literal-pathspecs` git reads `*`, `[` and a first `:` as a pattern.
-const READ = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
-const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"];
+const READ = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false",
+  "-c", "log.showSignature=false", "-c", "diff.submodule=short", "-c", "status.submoduleSummary=false"];
+// herdrMod fork: no transport during a read (a partial clone would fetch, running the repo's ssh
+// command): exec takes no env, so `env` sets it. And a repo whose own config names filter programs
+// (clean, smudge, process) is not read at all, since a work-tree diff would run them.
+const NO_FETCH = ["GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1"];
+const FILTER_REFUSAL = "This repository's own Git config names filter programs, so it isn't read here.";
+async function namesFilterPrograms(git) {
+  const filters = await git(["config", "--show-scope", "--includes", "--get-regexp", "^filter\\..*\\.(clean|process|smudge)$"]);
+  return (filters.code !== 0 && filters.code !== 1) || /^(local|worktree)\t/m.test(filters.stdout);
+}
+const SAFE_SH = 'export GIT_ALLOW_PROTOCOL= GIT_NO_LAZY_FETCH=1; git() { command git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }; ';
+const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--ignore-submodules=dirty"];
 const PATCH = [...DIFF, "--full-index", "--src-prefix=a/", "--dst-prefix=b/", "--line-prefix=", "--submodule=short"];
 const patchArgs = (range, context, path) => [...PATCH, `-U${context}`, ...range, "--", path];
 // The commit that renamed a file, read with both of its names: one diff, of what changed in it.
 const renamedArgs = (range, context, from, path) => [...PATCH.filter((a) => a !== "--no-renames"), "-M", `-U${context}`, ...range, "--", from, path];
 // These scripts take data as arguments on the checkout's machine.
-const APPLY = 'patch=$1; shift; printf "%s" "$patch" | git -c apply.ignoreWhitespace=no apply --cached --whitespace=nowarn "$@" -';
+const APPLY = SAFE_SH + 'patch=$1; shift; printf "%s" "$patch" | git -c apply.ignoreWhitespace=no apply --cached --whitespace=nowarn "$@" -';
 // On Windows a whole command line is at most 32,767 characters, which a big hunk outgrows: there
 // the hunk goes in a file of the app's, which git reads.
-const APPLY_FILE = 'f=$1; shift; git -c apply.ignoreWhitespace=no apply --cached --whitespace=nowarn "$@" - < "$f"';
-const READ_CONTEXT = `git cat-file blob "$1" | LC_ALL=C awk -v first="$2" -v last="$3" 'NR >= first {print substr($0, 1, 8004)} NR == last {exit}'`;
+const APPLY_FILE = SAFE_SH + 'f=$1; shift; git -c apply.ignoreWhitespace=no apply --cached --whitespace=nowarn "$@" - < "$f"';
+const READ_CONTEXT = SAFE_SH + `git cat-file blob "$1" | LC_ALL=C awk -v first="$2" -v last="$3" 'NR >= first {print substr($0, 1, 8004)} NR == last {exit}'`;
 const INDEX_CHANGED = "git-panel.index-changed";
 const staging = new Set();
 // A request older than this was left by a window that closed before taking it.
@@ -170,12 +181,12 @@ export default class GitDiff extends View {
   }
 
   git(args) {
-    return exec("git", [...READ, ...args], { cwd: this.req.root, on: this.req.on });
+    return exec("env", [...NO_FETCH, "git", ...READ, ...args], { cwd: this.req.root, on: this.req.on });
   }
 
   // The same for the request `req`, which may no longer be the one shown when it answers.
   gitOf(req, args) {
-    return exec("git", [...READ, ...args], { cwd: req.root, on: req.on });
+    return exec("env", [...NO_FETCH, "git", ...READ, ...args], { cwd: req.root, on: req.on });
   }
 
   // A request from the Git panel, or the one kept from last time.
@@ -256,6 +267,7 @@ export default class GitDiff extends View {
   }
 
   async read(cx, req, s) {
+    if (await namesFilterPrograms((args) => this.gitOf(req, args))) throw new Error(FILTER_REFUSAL);
     if (s.kind === "history") return this.readHistory(cx, req, s);
     const files = async (label, id, args) => {
       const [names, stats] = await Promise.all([this.gitOf(req, [...DIFF, "--name-status", "-z", ...args]), this.gitOf(req, [...DIFF, "--numstat", "-z", ...args])]);
@@ -651,6 +663,7 @@ export default class GitDiff extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
+        if (await namesFilterPrograms(git)) throw new Error(FILTER_REFUSAL);
         const why = await guard(req.root, req.on, git, stage.expect);
         if (why) throw new Error(why);
         const now = await git(patchArgs(staged ? ["--cached"] : [], CONTEXT, cur.path));

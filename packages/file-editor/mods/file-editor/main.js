@@ -416,7 +416,7 @@ export default class FileEditor extends View {
     // Older versions could edit RTF source. Preserve existing unsaved drafts.
     if (draft !== null && previews.binary(d.kind)) d.kind = null;
     d.markdown = d.kind === "markdown";
-    d.preview = Boolean(d.kind && !previews.binary(d.kind) && d.preview);
+    d.preview = Boolean(d.kind && d.kind !== "html" && !previews.binary(d.kind) && d.preview); // herdrMod fork: no HTML preview
     // Each side has one temporary tab, used again in place.
     const previous = d.temporary && this.docs.find(file => file.temporary && file.side === side);
     // A native text change can already be visible before its change callback runs.
@@ -1396,7 +1396,7 @@ export default class FileEditor extends View {
       return void run(`${SEARCH}.toggle`);
     }
     if (name === "preview") {
-      if (!d?.kind || !d.state) return;
+      if (!d?.kind || d.kind === "html" || !d.state) return;
       // Back to the text where the reader was in the page: what they selected last there.
       if (d.preview) return this.unpreview(d, d.place, cx);
       d.preview = true; d.place = null; d.picked = "";
@@ -1709,7 +1709,7 @@ export default class FileEditor extends View {
     const does = name => cx => { this.enter(side); this.command(name, cx); };
     if (d?.state) {
       if (!d.preview) out.push(this.button(t, `fe-wrap-${k}`, "Wrap", hint(d.wrap ? "Long lines wrap: scroll them sideways instead" : "Long lines scroll sideways: wrap them instead", "wrap"), does("wrap"), { on: d.wrap }));
-      if (d.kind) out.push(this.button(t, `fe-preview-${k}`, d.preview ? "Edit" : "Preview", hint(d.preview ? "Back to the text" : "Show it rendered", "preview"), does("preview"), { on: d.preview }));
+      if (d.kind && d.kind !== "html") out.push(this.button(t, `fe-preview-${k}`, d.preview ? "Edit" : "Preview", hint(d.preview ? "Back to the text" : "Show it rendered", "preview"), does("preview"), { on: d.preview }));
       if (d.diff.marks.length > 0 && !d.preview) out.push(this.button(t, `fe-changes-${k}`, `±${d.diff.marks.length}`,
         hint(`${d.diff.marks.length === 1 ? "1 change" : `${d.diff.marks.length} changes`} since the last commit: go to the next`, "next-change"), does("next-change")));
       out.push(this.button(t, `fe-find-${k}`, "Find", hint("Find in this file", "find"), does("find"), { on: side.find.open }));
@@ -1729,7 +1729,7 @@ export default class FileEditor extends View {
         }));
     }
     if (d?.kind === "html") out.push(this.button(t, `fe-browser-${k}`, "Open in Browser",
-      "Open the saved HTML file and its project assets in your browser", does("open-browser")));
+      "Open the saved HTML file in your browser", does("open-browser")));
     if (d?.kind === "image" && d.media && !d.mediaError) out.push(this.button(t, `fe-reload-image-${k}`, "Reload",
       "Reload this image", cx => this.refreshPreview(d, cx, true), { off: Boolean(d.previewJob) }));
     return out;

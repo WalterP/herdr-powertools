@@ -9,10 +9,9 @@
 //      about 128 KB on Linux.
 //   3. With the last piece, the file must still have that checksum. Then its content is
 //      replaced by the new text and the file next to it is removed.
-// The content is written into the file, not moved over it: the file keeps its mode, its owner
-// and what links to it (a script stays executable, a symlink stays a link). Between the check
-// and the write nothing holds the file, so a change landing in that instant is lost: an instant,
-// where writeTextFile has none.
+// herdrMod fork: a regular file is replaced by a copy of itself (`cp -p`: its mode and, where
+// allowed, owner) holding the new text, moved over it in one step. A symlink is still written
+// through in place, so it stays a link. Between the check and the move nothing holds the file.
 import { exec } from "herdr";
 
 // $1: look | part | done   $2: the file   $3: the file next to it   $4: a piece of text
@@ -30,7 +29,12 @@ part|done)
     if [ -e "$2" ] || [ -L "$2" ]; then rm -f "$3"; exit 17; fi
   elif [ ! -f "$2" ] || [ "$(cksum < "$2")" != "$5" ]; then rm -f "$3"; exit 17
   fi
-  cat "$3" > "$2"; code=$?
+  # herdrMod fork: a regular file is replaced in one step (a copy keeps its mode, then mv), so an
+  # interrupted save or a full disk never leaves it cut short. A link keeps the in-place write.
+  if [ -L "$2" ]; then cat "$3" > "$2"; code=$?
+  elif [ "$5" = absent ]; then mv -f "$3" "$2"; code=$?
+  else cp -p "$2" "$3.w" && cat "$3" > "$3.w" && mv -f "$3.w" "$2"; code=$?; rm -f "$3.w"
+  fi
   rm -f "$3"
   exit $code ;;
 drop)

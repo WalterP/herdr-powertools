@@ -60,6 +60,8 @@ export default class ReviewNotes {
     for (const n of notes) {
       if (n.revision === i.tip && n.fork === i.fork) { this.checked.set(n.id, { line: n.anchor.line }); continue; }
       if (n.fork !== i.fork) { this.checked.set(n.id, { stale: true }); continue; }
+      // herdrMod fork: shared state could hold anything; only full commit ids reach git.
+      if (!review.oid(n.revision) || !review.oid(n.from)) { this.checked.set(n.id, { stale: true }); continue; }
       try {
         if (!ancestors.has(n.revision)) {
           const result = await this.git(["merge-base", "--is-ancestor", n.revision, i.tip]);

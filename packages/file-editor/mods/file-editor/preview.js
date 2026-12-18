@@ -196,7 +196,10 @@ export async function readMedia(path, on, kind, info, previous, page) {
         pdfPage({ ...base, ...pdf, cache: new Map() }, page), stamp);
       return { ...base, ...result };
     }
-    const image = await raster(source, dir);
+    // herdrMod fork: the decoder reads the format the extension names, never one guessed from the bytes.
+    const format = INLINE_FORMAT[extension];
+    if (!format) throw new Error("This image type is not shown here");
+    const image = await raster(source, dir, format);
     return { ...image, dir, key: info.key, kind, path };
   } catch (error) {
     await discard(dir);
@@ -313,7 +316,7 @@ async function raster(source, dir, inlineFormat = null, run = exec) {
       // Use ImageMagick for formats this macOS version cannot decode.
     }
   }
-  const limits = inlineFormat ? ["-limit", "memory", "256MiB", "-limit", "map", "256MiB", "-limit", "disk", "0"] : [];
+  const limits = ["-limit", "memory", "256MiB", "-limit", "map", "256MiB", "-limit", "disk", "0"]; // herdrMod fork: always
   try {
     const output = await checked("magick", ["identify", ...limits, "-ping", "-format", "%w %h", first], { timeout: 4000 }, run);
     const [width, height] = output.split(/\s+/).map(Number);
@@ -342,12 +345,6 @@ export function svgDimensions(text) {
     ? { width: box[2], height: box[3], viewBox: true } : null;
 }
 
-function htmlHelper() { return `${appHome()}/mods/file-editor/html-preview.py`; }
-
-function python(args, timeout) {
-  return checked("python3", [htmlHelper(), ...args], { timeout });
-}
-
 export async function readTextPreview(kind, path, on, text) {
   const dir = await directory();
   try {
@@ -356,18 +353,18 @@ export async function readTextPreview(kind, path, on, text) {
       await writeFile(file, text);
       return { dir, asset: asset(file), ...svgDimensions(text) };
     }
-    const input = `${dir}/source.html`, output = `${dir}/page.png`;
-    await writeFile(input, text);
-    const dimensions = await python(["snapshot", path, on ?? "", input, dir, home()], 35000);
-    return { dir, asset: asset(output), ...JSON.parse(dimensions) };
+    // herdrMod fork: no HTML snapshot. It needed a local web server, and no mod here opens a port.
+    throw Error("HTML is shown as text here. Use Open in Browser.");
   } catch (error) {
     await discard(dir);
     throw error;
   }
 }
 
+// herdrMod fork: the saved file itself, in the person's browser (no server, no port).
 export async function openBrowser(path, on) {
-  return python(["browser", path, on ?? ""], 12000);
+  if (on) throw Error("Open in Browser works for files on this computer.");
+  return `file://${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 export function textInfo(text) {

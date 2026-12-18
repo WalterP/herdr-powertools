@@ -35,7 +35,7 @@ export const literal = (path) => path.replace(/[\\*?[\]{}!]/g, "\\$&").replace(/
 // ripgrep's arguments. The folder searched is the one it runs in, named (`./`): with no path
 // it may read its input instead.
 export function args(o) {
-  const a = ["--json", "--no-messages", "--hidden", "--max-count", String(PER_FILE), o.cs ? "--case-sensitive" : "--ignore-case"];
+  const a = ["--no-config", "--json", "--no-messages", "--hidden", "--max-count", String(PER_FILE), o.cs ? "--case-sensitive" : "--ignore-case"];
   if (o.word) a.push("--word-regexp");
   if (!o.regex) a.push("--fixed-strings");
   if (o.ignored) a.push("--no-ignore");

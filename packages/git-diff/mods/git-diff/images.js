@@ -33,6 +33,8 @@ export function sides(source, file, group, range, step) {
 // input before base64 encoding, and check its decoded length before using it.
 const LIMIT = 5 * 1024 * 1024;
 const SNAPSHOT = `set -e
+# herdrMod fork: no fsmonitor hook, no transport.
+export GIT_ALLOW_PROTOCOL= GIT_NO_LAZY_FETCH=1; git() { command git -c core.fsmonitor=false "$@"; }
 if [ "$1" = work ]; then
   path=./$2
   [ -f "$path" ] && [ ! -L "$path" ] || exit 2

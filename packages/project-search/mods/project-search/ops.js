@@ -52,7 +52,7 @@ export function take(panel) {
 // While it runs, its shell's number is in a file named after $3, the search's token, for
 // stop(). The awk program is $4. The rest of the arguments are ripgrep's own (search.js): a
 // query or a filter is never part of this text.
-const PID_FILE = 'f="${TMPDIR:-/tmp}/herdr-project-search.$t"';
+const PID_FILE = 'f="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/herdr-project-search.$t"'; // herdrMod fork: a private folder first
 const FIND = `command -v rg >/dev/null 2>&1 || exit 127; n=$1; c=$2; t=$3; p=$4; shift 4; ${PID_FILE}; echo $$ > "$f"; rg "$@" | LC_ALL=C awk -v n="$n" "$p" | head -c "$c"; s=$?; rm -f "$f"; exit $s`;
 const KEEP = 'index($0, "{\\"type\\":\\"match\\"") == 1 { if (++k > n) exit; print; next } index($0, "{\\"data\\":") == 1 { print }';
 // Ends the search whose token is $1: ripgrep and the rest of its pipeline, its shell's
