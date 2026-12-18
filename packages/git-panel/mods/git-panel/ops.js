@@ -21,9 +21,8 @@
 //   { op: "discard", path }                      the file's changes, staged ones too, kept as a stash
 //   { op: "discard-all", includeUntracked }      both tracked groups, optionally untracked, kept as one stash
 //   { op: "commit", message, all }               all: stage everything first
-//   { op: "copy", text }   { op: "url", url }   { op: "edit", path }   { op: "show", sha }
-//   { op: "failure", run }                        opens the failed run's read-only inspector
-//   { op: "repo", to }   { op: "writer", id }    the panel's own (main.js): no program is run,
+//   { op: "copy", text }   { op: "edit", path }   { op: "show", sha }
+//   { op: "repo", to }                           the panel's own (main.js): no program is run,
 //                                                or none on the repository
 //   { op: "open-checkout", branch, space? }      navigate to a terminal already on that branch
 //
@@ -33,7 +32,7 @@
 // run: then the request is refused and nothing is touched.
 
 import { exec, shared, setShared, home } from "herdr";
-import { READ, parseStatus } from "./git.js";
+import { READ, NO_FETCH, SAFE_SH, namesWritePrograms, WRITE_REFUSAL, parseStatus } from "./git.js";
 import { guard, probe } from "./git-guard.js";
 import { sh } from "./sh.js";
 export { probe };
@@ -92,7 +91,7 @@ export async function around(root, on) {
   for (let i = 0; i < 3; i++) {
     const up = dir.slice(0, dir.lastIndexOf("/"));
     if (!up || tooWide(up)) break;
-    const r = await exec("git", [...READ, "rev-parse", "--show-toplevel"], { cwd: up, on }).catch(() => null);
+    const r = await exec("env", [...NO_FETCH, "git", ...READ, "rev-parse", "--show-toplevel"], { cwd: up, on }).catch(() => null); // herdrMod fork: no transport
     const top = r?.code === 0 ? r.stdout.trim() : "";
     if (!top || top === dir || out.includes(top)) break;
     out.unshift(top);
@@ -103,6 +102,19 @@ export async function around(root, on) {
 
 // The ops that only look, or change nothing but what a remote already has.
 const HARMLESS = new Set(["fetch"]);
+// herdrMod fork: the ops that touch only refs. Every other one runs a transport, or touches the
+// index or the work tree (filters, merge drivers), so it is refused for a repository whose own
+// config names such programs (`namesWritePrograms`).
+const REFS_ONLY = new Set(["branch-delete", "tag", "tag-delete", "stash-drop"]);
+const touchesRefsOnly = (r) => REFS_ONLY.has(r.op) || (r.op === "branch" && !r.go);
+// herdrMod fork: a remote is a name the panel was given; one starting with "-" would be an option.
+const badRemote = (r) => ["push", "forward", "tag-push"].includes(r.op) && (typeof r.remote !== "string" || !r.remote || r.remote.startsWith("-"));
+// herdrMod fork: a write runs no hook of the repository's and no fsmonitor, and goes into no
+// submodule; a commit keeps its hooks (pre-commit and the rest are expected there).
+const QUIET = ["-c", "core.fsmonitor=false", "-c", "submodule.recurse=false", "-c", "merge.verifySignatures=false"];
+const NO_HOOKS = ["-c", "core.hooksPath=/dev/null", ...QUIET];
+// Transport only over these, as in a terminal (no `ext::` and the like).
+const NET = ["GIT_ALLOW_PROTOCOL=ssh:https:http:git:file", "GIT_TERMINAL_PROMPT=0"];
 
 // Check the checkout separately so a stale selection can offer Refresh without
 // suggesting it for an operation in progress or an inaccessible checkout.
@@ -156,19 +168,23 @@ function discardCollision(deleted, entries, ignoreCase) {
 // Otherwise resolves with { error }, or with {} or { note } (something to say).
 export async function perform(r) {
   const at = { cwd: r.root, on: r.on };
-  const git = (args) => exec("git", [...READ, ...args], at);
+  // herdrMod fork: reads and local writes with no transport (NO_FETCH), writes with NO_HOOKS.
+  const git = (args) => exec("env", [...NO_FETCH, "git", ...READ, ...args], at);
   // A path is that file and no other: without this git reads `*`, `[` and a first `:` in a
   // name as a pattern, and "x*" would be every file that starts with x.
-  const write = (args) => exec("git", ["--literal-pathspecs", ...args], { ...at, timeout: LONG });
+  const write = (args) => exec("env", [...NO_FETCH, "git", ...NO_HOOKS, "--literal-pathspecs", ...args], { ...at, timeout: LONG });
+  const commit = (args) => exec("env", [...NO_FETCH, "git", ...QUIET, "--literal-pathspecs", ...args], { ...at, timeout: LONG });
   // Whole-worktree stashes have no path arguments. With --literal-pathspecs, Git can
   // save untracked files but leave them in the worktree when it cleans up.
-  const stash = (args) => exec("git", ["stash", "push", ...args], { ...at, timeout: LONG });
+  const stash = (args) => exec("env", [...NO_FETCH, "git", ...NO_HOOKS, "stash", "push", ...args], { ...at, timeout: LONG });
   // A prompt for a password would wait for ever: nobody is there to answer it.
-  const net = (args) => exec("env", ["GIT_TERMINAL_PROMPT=0", "git", ...args], { ...at, timeout: LONG });
+  const net = (args) => exec("env", [...NET, "git", ...NO_HOOKS, ...args], { ...at, timeout: LONG });
   const done = (result, fallback, note) => (result.code === 0 ? (note ? { note } : {}) : { error: complaint(result, fallback) });
   try {
+    if (badRemote(r)) return { error: "That is not a remote's name" };
     const why = await refused(r, git);
     if (why) return why;
+    if (!touchesRefsOnly(r) && await namesWritePrograms(git)) return { error: WRITE_REFUSAL };
     switch (r.op) {
       case "fetch": return done(await net(["fetch", "--all", "--prune"]), "The fetch failed");
       case "pull": return done(await net(["pull", "--ff-only"]), "The pull failed");
@@ -183,7 +199,7 @@ export async function perform(r) {
         if (force && !tip) return { error: "Select the branch again before deleting it" };
         const result = force
           ? await write(["branch", "-D", "--", r.name])
-          : await sh(["-c", 'LC_ALL=C git --literal-pathspecs branch -d -- "$1"', "git-branch", r.name], { ...at, timeout: LONG });
+          : await sh(["-c", SAFE_SH + 'export LC_ALL=C; git --literal-pathspecs branch -d -- "$1"', "git-branch", r.name], { ...at, timeout: LONG });
         if (result.code === 0) return {};
         // Git has no distinct exit code for this refusal. Match its C-locale diagnostic only.
         if (!force && /^error: the branch '.*' is not fully merged\.?$/im.test(result.stderr)) return { unmerged: true };
@@ -198,7 +214,8 @@ export async function perform(r) {
         }
         return done(result, "The branch could not be deleted");
       }
-      case "tag": return done(await write(["tag", "--", r.name, r.at]), "The tag could not be made");
+      // herdrMod fork: --no-sign: a repository's tag.gpgSign would run gpg (and an editor).
+      case "tag": return done(await write(["tag", "--no-sign", "--", r.name, r.at]), "The tag could not be made");
       case "tag-delete": return done(await write(["tag", "-d", "--", r.name]), "The tag could not be deleted");
       case "tag-push": return done(await net(["push", r.remote, `refs/tags/${r.name}:refs/tags/${r.name}`]), "The push failed");
       case "stash": return done(await stash(["--include-untracked", ...(r.message ? ["-m", r.message] : [])]), "Nothing could be stashed");
@@ -218,7 +235,7 @@ export async function perform(r) {
       }
       case "discard-all": {
         const untracked = r.includeUntracked === true;
-        const statusArgs = ["status", "--porcelain=v2", "-z", "--no-renames"];
+        const statusArgs = ["status", "--porcelain=v2", "-z", "--no-renames", "--ignore-submodules=dirty"]; // herdrMod fork
         const status = await git([...statusArgs, untracked ? "--untracked-files=normal" : "--untracked-files=no"]);
         if (status.code !== 0) return { error: complaint(status, "The changes could not be checked") };
         if (!status.stdout) return { note: "No changes to discard" };
@@ -241,7 +258,7 @@ export async function perform(r) {
           const staged = await write(["add", "-A"]);
           if (staged.code !== 0) return { error: complaint(staged, "The changes could not be staged") };
         }
-        return done(await write(["commit", "-m", r.message]), "The commit failed");
+        return done(await commit(["commit", "-m", r.message]), "The commit failed");
       }
       default: return { error: `Unknown request “${r.op}”` };
     }

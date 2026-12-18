@@ -2,6 +2,7 @@
 // A space's original folder and a terminal's reported branch can both be stale.
 import { exec, panes, spaces } from "herdr";
 import { sh } from "./sh.js";
+import { SAFE_SH } from "./git.js";
 
 // One call on the repository's machine. Compare Git's common directories by identity:
 // linked worktrees and symlinked paths match, independent clones and nested repos do not.
@@ -37,7 +38,8 @@ function candidates(on, spaceId) {
 export async function find({ root, on, branch, space }) {
   const dirs = [...new Set(candidates(on, space).map(({ p }) => p.cwd))];
   if (!dirs.length) return [];
-  const r = await sh(["-c", FIND, "checkouts", `refs/heads/${branch}`, ...dirs], { cwd: root, on });
+  // herdrMod fork: SAFE_SH: no transport, fsmonitor or hook in the folders looked at.
+  const r = await sh(["-c", SAFE_SH + FIND, "checkouts", `refs/heads/${branch}`, ...dirs], { cwd: root, on });
   if (r.code !== 0) throw new Error(r.stderr.trim() || "Could not read the branch’s checkouts.");
   const matches = new Set(r.stdout.trim().split(/\s+/).filter(Boolean).map((i) => dirs[Number(i)]));
   const best = new Map();

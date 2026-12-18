@@ -26,9 +26,7 @@ Offer **Open History** in the menu of a file Git has. It lists the commits that 
 
 Offer **Go to Open Checkout** in the menu for a checked-out branch. Focus the terminal using that checkout, offering a choice if several spaces have one open. Check the repository and branch on the space’s machine before navigating.
 
-Install `mods/git-panel/` and point the existing `changes` block at `git-panel` so the tab bar opens it. Install the **Git Diff** package for file diffs and **File Editor** for Open in Editor. Read and change Git through Herdr's `exec` on the project's machine. Keep graph layout separate from Git parsing. Optional `gh` reads GitHub status. On request, a local Claude, Codex or Copilot CLI receives the diff, new-file excerpts and recent commit messages to draft a message. Call Copilot directly, with no other agent runner and no tools. Offer Copilot Auto and GPT-5.3 Codex. Copilot Auto lets the CLI choose its model and effort; GPT-5.3 Codex uses low reasoning effort.
-
-Check the local PATH on opening and on **Git: Refresh** without running writers or sending project data. Keep an explicit choice. Otherwise prefer Claude Haiku, then Codex GPT-6 Luna, then Copilot Auto. Show the recipient beside the sparkle before either the sparkle or **Git: Write Commit Message** sends the diff. If no CLI is available, offer setup and keep manual commits working. On failure, keep the draft, explain the error and offer the picker. Never retry with another provider automatically.
+Install `mods/git-panel/` and point the existing `changes` block at `git-panel` so the tab bar opens it. Install the **Git Diff** package for file diffs and **File Editor** for Open in Editor. Read and change Git through Herdr's `exec` on the project's machine. Keep graph layout separate from Git parsing. This fork (herdrMod) has no GitHub integration and no AI message writer: nothing leaves the machine but the Fetch, Pull and Push the person clicks, and a repository's own programs (filters, ssh commands, hooks but on commit) never run from the panel.
 
 ## Watch out
 

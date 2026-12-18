@@ -66,9 +66,9 @@ test("branch deletion errors offer checkout navigation or a refresh without retr
   const { root, chosen, exec, run } = fixture(t);
   const on = "test-machine", sh = (args, options) => exec("sh", args, options);
   const { guard, probe } = functionsFrom(source("git-guard"), { exec, sh }, ["guard", "probe"]);
-  const ops = functionsFrom(source("ops"), { exec, sh, guard, probe, READ: git.READ }, ["probe", "perform"]);
+  const ops = functionsFrom(source("ops"), { ...git, exec, sh, guard, probe }, ["probe", "perform"]);
   const checkout = functionsFrom(source("checkout"), {
-    sh, spaces: () => [{ id: "s1", machine: on, tabs: [{ id: "t1" }] }],
+    sh, SAFE_SH: git.SAFE_SH, spaces: () => [{ id: "s1", machine: on, tabs: [{ id: "t1" }] }],
     panes: () => [{ tab: "t1", terminal: "term", pane: "p1", cwd: chosen }],
   }, ["find"]);
   const actions = [], clicks = new Map();

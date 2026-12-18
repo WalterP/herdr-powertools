@@ -4,8 +4,10 @@ import { sh } from "./sh.js";
 
 // Start the shell on the target machine even when the checkout has disappeared.
 // Git's C-locale discovery error distinguishes a missing folder from a denied chdir.
+// herdrMod fork: no transport, fsmonitor or hook for any git here.
 const PROBE = `
-export LC_ALL=C
+export LC_ALL=C GIT_ALLOW_PROTOCOL= GIT_NO_LAZY_FETCH=1
+git() { command git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
 unset CDPATH
 top=$(git -C "$1" rev-parse --show-toplevel) || exit 3
 cd -P "$1" || exit 1

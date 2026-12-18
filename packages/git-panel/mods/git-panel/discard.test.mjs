@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { functionsFrom, view } from "../../../../docs/tests/mod-view.mjs";
-import { READ, parseStatus } from "./git.js";
+import * as gitModule from "./git.js";
 
 const source = name => new URL(`./${name}.js`, import.meta.url);
 const fixture = (t) => {
@@ -40,7 +40,7 @@ const fixture = (t) => {
   // sh.js's `sh`, as the modules import it: here `sh` is on the PATH of the shell running the tests.
   const sh = (args, options) => exec("sh", args, options);
   const { guard, probe } = functionsFrom(source("git-guard"), { exec, sh }, ["guard", "probe"]);
-  const { perform } = functionsFrom(source("ops"), { exec, sh, READ, parseStatus, guard, probe }, ["perform"]);
+  const { perform } = functionsFrom(source("ops"), { ...gitModule, exec, sh, guard, probe }, ["perform"]);
   return {
     root, git, put, perform,
     discard: includeUntracked => perform({ op: "discard-all", root, on: null, expect, includeUntracked }),

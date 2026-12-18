@@ -5,7 +5,35 @@
 
 // A read writes nothing under .git (no index refresh or lock, no fsmonitor cookie): the panel
 // watches that folder, and every refresh would start the next one.
-export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false",
+  // herdrMod fork: nor run what a repository's own config names: gpg for a signature, a diff or
+  // a summary inside a submodule (with that submodule's programs).
+  "-c", "log.showSignature=false", "-c", "diff.submodule=short", "-c", "status.submoduleSummary=false"];
+
+// herdrMod fork: hardening, so that a repository that is only looked at runs none of its own
+// programs and nothing leaves the machine unless a transport op is clicked.
+// No transport during a read or a local write (a partial clone would fetch, running the repo's
+// ssh command): `exec` takes no env, so `env` sets it.
+export const NO_FETCH = ["GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1"];
+// The same for a shell script, and every `git` in it without fsmonitor or hooks.
+export const SAFE_SH = 'export GIT_ALLOW_PROTOCOL= GIT_NO_LAZY_FETCH=1; git() { command git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }; ';
+// Status and diff of the work tree run clean filters, programs a repository's own config (local
+// or worktree scope) can name: such a repository is not read. Global ones (git-lfs) are fine.
+// Fails closed: only exit 1 (none) or 0 without a repo-scoped one lets the reads run.
+export async function namesFilterPrograms(git) {
+  const filters = await git(["config", "--show-scope", "--includes", "--get-regexp", "^filter\\..*\\.(clean|process|smudge)$"]);
+  return (filters.code !== 0 && filters.code !== 1) || /^(local|worktree)\t/m.test(filters.stdout);
+}
+export const FILTER_REFUSAL = "This repository's own Git config names filter programs, so it isn't read here.";
+// A write also runs what the repository's own config names for a transport, a checkout or a
+// merge: ssh and proxy commands, credential helpers, upload-pack, filters, merge drivers, gpg,
+// an alternate-refs command. Fails closed, as above.
+export async function namesWritePrograms(git) {
+  const names = await git(["config", "--show-scope", "--includes", "--get-regexp",
+    "^(filter\\..*\\.(clean|process|smudge)|merge\\..*\\.driver|core\\.(sshcommand|gitproxy|askpass)|credential\\..*helper|remote\\..*\\.(uploadpack|receivepack|vcs)|protocol\\..*\\.allow|gpg\\.(.*\\.)?program|core\\.alternaterefscommand)$"]);
+  return (names.code !== 0 && names.code !== 1) || /^(local|worktree)\t/m.test(names.stdout);
+}
+export const WRITE_REFUSAL = "Its own Git config names programs that this change would run, so it isn't changed here.";
 
 // Fields end with \x1f and records with a NUL. A subject, an author's name and a stash's
 // message can hold any character but a NUL, \x1f too: so a record ends where git puts the NUL,
@@ -89,7 +117,8 @@ export function parseMerged(text) {
   return out;
 }
 
-export const statusArgs =["status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--untracked-files=all"];
+// herdrMod fork: --ignore-submodules=dirty, or git runs inside each submodule to see if it is dirty.
+export const statusArgs = ["status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty"];
 
 // { branch (null: detached), oid (null: no commit yet), upstream, ahead, behind, staged,
 // unstaged }. A file: { path, mark }, where the mark is M, A or D, U for one git doesn't have

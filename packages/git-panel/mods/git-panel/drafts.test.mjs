@@ -4,29 +4,25 @@ import { view, events } from "../../../../docs/tests/mod-view.mjs";
 
 const main = new URL("./main.js", import.meta.url);
 
-test("a delayed writer preserves manual edits and drafts follow the resolved worktree and machine", async () => {
+// herdrMod fork: the AI writer is gone; drafts are typed by hand, per machine and worktree.
+const local = JSON.stringify([null, "/work"]), remote = JSON.stringify(["host", "/work"]);
+
+test("drafts follow the resolved worktree and machine, and a commit clears only its own", async () => {
   const { cx, settle } = events();
-  let finish, ready;
-  const entered = new Promise(resolve => { ready = resolve; });
-  const write = { writer: () => ({ id: "codex:gpt-6-luna", tool: "codex" }), gather: async () => ({}), prompt: () => "",
-    write: () => { ready(); return new Promise(resolve => { finish = resolve; }); } };
-  const panel = view(main, { write });
+  // The commit ends after another repository is shown: its busy mark must still go.
+  const panel = view(main, { ops: { perform: async () => { panel.showDraft(remote); return {}; } } });
   let field = "";
-  Object.assign(panel, { root: "/work", on: null, status: { staged: [1], unstaged: [] }, drafts: new Map(), writers: new Map(), pending: {},
-    writerTools: new Set(["codex"]), displayedWriter: "codex:gpt-6-luna", view: "graph", sel: { kind: "work" },
-    input: { value: () => field, set_value: value => { field = value; } } });
-  const local = JSON.stringify([null, "/work"]), remote = JSON.stringify(["host", "/work"]);
-  panel.showDraft(local);
-  panel.setDraft(local, "Original");
-  panel.generate(cx); await entered;
-  panel.setDraft(local, "My edit");
+  Object.assign(panel, { root: "/work", on: null, status: { staged: [1], unstaged: [] }, drafts: new Map(), pending: {},
+    input: { value: () => field, set_value: value => { field = value; } }, refresh() {} });
+  panel.showDraft(local); panel.setDraft(local, "Mine");
   panel.showDraft(remote); panel.setDraft(remote, "Other work");
-  assert.equal(panel.writing, undefined);
-  finish({ message: "Generated" }); await settle();
   assert.equal(field, "Other work");
-  panel.showDraft(null); panel.showDraft(local);
-  assert.equal(field, "My edit");
-  panel.useGenerated();
-  assert.equal(field, "Generated");
-  assert.deepEqual(JSON.parse(panel.pending.commitDrafts), { [local]: "Generated", [remote]: "Other work" });
+  panel.showDraft(local);
+  assert.equal(field, "Mine");
+  assert.deepEqual(JSON.parse(panel.pending.commitDrafts), { [local]: "Mine", [remote]: "Other work" });
+  await panel.act({ op: "commit", root: "/work", on: null, message: "Mine" }, cx); await settle();
+  panel.showDraft(local);
+  assert.equal(field, "");
+  assert.equal(panel.busy, null);
+  assert.deepEqual(JSON.parse(panel.pending.commitDrafts), { [remote]: "Other work" });
 });

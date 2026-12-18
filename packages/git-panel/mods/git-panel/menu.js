@@ -1,12 +1,11 @@
 // The panel's right-click menu, opened as a popup with props { menu: { root, on, branch, head,
-// remotes, hub, kind, … } }. `branch` is the one HEAD is on (null: detached) and `head` its
-// commit, as the panel showed them; `remotes` the remotes' names; `hub` the repository's
-// address on GitHub, or null. `kind` says what was clicked, and what else is there:
-//   "commit": { sha, subject, branches?, selected?, run? }  run: its workflow run on GitHub;
-//                                               selected: the other commit selected in the graph
-//   "branch": { name, sha, upstream, remote, remoteBranch, ahead, behind, gone, pr? }
+// remotes, kind, … } }. `branch` is the one HEAD is on (null: detached) and `head` its
+// commit, as the panel showed them; `remotes` the remotes' names. `kind` says what was clicked,
+// and what else is there:
+//   "commit": { sha, subject, branches?, selected? }  selected: the other commit selected in the graph
+//   "branch": { name, sha, upstream, remote, remoteBranch, ahead, behind, gone }
 //   "remote": { name ("origin/x"), sha, remote, short, local }   local: a local branch has that name
-//   "tag":    { name, sha, release? }
+//   "tag":    { name, sha }
 //   "stash":  { ref, sha, subject }
 //   "file":   { path, mark, staged, work, both, untrackedOnly }  work: an uncommitted one (else a commit's);
 //                                               both: it has staged changes and others
@@ -15,9 +14,9 @@
 //   "repos":  { repos: [{ root, kind }], base, states }  the repositories to choose from; kind
 //                                               is "around", "here" or "inside" (of `base`);
 //                                               states: { root: how it stands } (main.js `stands`)
-//   "writer": { writers: [{ id, label }], writer }   who writes commit messages
 //   "checkouts": { name, places }   choose a space using this local branch
 // ↑/↓ move, Enter runs, Esc closes. Drawn like Herdr's own menu.
+// herdrMod fork: no GitHub links (pull requests, runs, releases) and no writer picker.
 //
 // Nothing is run here (ops.js): a choice leaves a request for the panel, or opens a dialog
 // that will.
@@ -33,7 +32,7 @@ const ICON = {
   copy: `mods/${MOD}/copy.svg`, open: `mods/${MOD}/open.svg`, trash: `mods/${MOD}/trash.svg`, fetch: `mods/${MOD}/fetch.svg`,
   up: `mods/${MOD}/up.svg`, down: `mods/${MOD}/down.svg`, tag: `mods/${MOD}/tag.svg`, stash: `mods/${MOD}/stash.svg`,
   discard: `mods/${MOD}/discard.svg`, edit: `mods/${MOD}/edit.svg`, branch: "mods/workspace-chrome/git-branch.svg",
-  history: "mods/workspace-chrome/clock.svg", graph: `mods/${MOD}/graph.svg`, write: `mods/${MOD}/write.svg`, folder: "mods/workspace-chrome/folder.svg", none: null, plus: "mods/workspace-chrome/plus.svg", minus: "mods/workspace-chrome/minus.svg", check: "mods/workspace-chrome/check.svg",
+  history: "mods/workspace-chrome/clock.svg", graph: `mods/${MOD}/graph.svg`, folder: "mods/workspace-chrome/folder.svg", none: null, plus: "mods/workspace-chrome/plus.svg", minus: "mods/workspace-chrome/minus.svg", check: "mods/workspace-chrome/check.svg",
 };
 const short = (sha) => sha.slice(0, 7);
 
@@ -51,7 +50,6 @@ function rows(m) {
   const at = { root: m.root, on: m.on };
   const ask = (r) => () => ops.request({ ...at, ...r });
   const copy = (label, text, rule) => ({ label, icon: "copy", rule, act: ask({ op: "copy", text }) });
-  const web = (label, url, rule) => ({ label, icon: "open", rule, act: ask({ op: "url", url }) });
   const naming = (n) => () => openOverlay({ mod: MOD, kind: "dialog", width: 440, height: 214, props: { naming: { ...at, ...n } } });
   const confirm = (c) => () => openOverlay({ mod: MOD, kind: "dialog", width: 440, height: c.request.op === "discard-all" ? 220 : 188, props: { confirm: c } });
   const review = (branch) => ({ label: "Review branch…", icon: "graph", act: ask({ op: "choose-review-base", branch, tab: m.tab }) });
@@ -82,9 +80,6 @@ function rows(m) {
     // At the commit HEAD is on, a new branch can be switched to without touching a file.
     out.push({ label: "New Branch Here…", icon: "branch", rule: true, act: naming({ what: "branch", at: m.sha, go: m.sha === m.head }) });
     out.push({ label: "New Tag Here…", icon: "tag", act: naming({ what: "tag", at: m.sha }) });
-    if (m.hub) out.push(web("Open Commit on GitHub", `${m.hub}/commit/${m.sha}`, true));
-    if (m.run?.state === "fail" && m.run.id) out.push({ label: "Show Failed Step…", icon: "graph", act: ask({ op: "failure", run: m.run }) });
-    if (m.run) out.push(web(`Open Workflow Run (${m.run.name})`, m.run.url, !m.hub));
   } else if (m.kind === "branch") {
     const current = m.name === m.branch, tip = [[`refs/heads/${m.name}`, m.sha]];
     out.push({ section: m.name });
@@ -104,8 +99,6 @@ function rows(m) {
     out.push(inGraph(true), review("refs/heads/" + m.name));
     out.push({ label: "New Branch from Here…", icon: "branch", act: naming({ what: "branch", at: m.sha, go: current }) });
     out.push(copy("Copy Name", m.name));
-    if (m.pr) out.push(web(`Open Pull Request #${m.pr.number}`, m.pr.url, true));
-    if (m.pr?.failure?.id) out.push({ label: "Show Failed Step…", icon: "graph", act: ask({ op: "failure", run: m.pr.failure }) });
     if (!current) out.push({
       label: "Delete Branch…", icon: "trash", rule: true,
       act: confirm({
@@ -122,14 +115,12 @@ function rows(m) {
       : { label: `Switch to It as “${m.short}”`, icon: "check", act: ask({ op: "track", name: m.name }) });
     out.push(inGraph(true), review("refs/remotes/" + m.name));
     out.push(copy("Copy Name", m.name));
-    if (m.hub && m.remote === "origin") out.push(web("Open Branch on GitHub", `${m.hub}/tree/${m.short.split("/").map(encodeURIComponent).join("/")}`, true));
   } else if (m.kind === "tag") {
     out.push({ section: m.name });
     out.push(inGraph());
     out.push(copy("Copy Name", m.name));
     out.push({ label: "New Branch Here…", icon: "branch", act: naming({ what: "branch", at: m.sha, go: m.sha === m.head }) });
     if (origin) out.push({ label: `Push Tag to ${origin}`, icon: "up", act: ask({ op: "tag-push", name: m.name, remote: origin }) });
-    if (m.hub && m.release) out.push(web("Open Release on GitHub", `${m.hub}/releases/tag/${encodeURIComponent(m.name)}`, true));
     out.push({
       label: "Delete Tag…", icon: "trash", rule: true,
       act: confirm({
@@ -198,15 +189,11 @@ function rows(m) {
     if (here.length) out.push({ section: "The pane's own", rule: out.length > 0 }, ...here.map((r) => row(r, name(r.root))));
     // Under the folder: by their path from it, which tells two of the same name apart.
     if (inside.length) out.push({ section: `Inside ${name(m.base ?? "")}`, rule: out.length > 0 }, ...inside.map((r) => row(r, r.root.startsWith(`${m.base}/`) ? r.root.slice(m.base.length + 1) : r.root)));
-  } else if (m.kind === "writer") {
-    out.push({ section: "Commit messages are written by" });
-    for (const w of m.writers ?? []) out.push({ label: w.label, icon: w.id === m.writer ? "check" : "none", act: ask({ op: "writer", id: w.id }) });
   } else if (m.kind === "repo") {
     out.push({ section: m.name ?? "Repository" });
     out.push({ label: "Fetch", icon: "fetch", act: ask({ op: "fetch" }) });
     if (m.branch) out.push(review("refs/heads/" + m.branch));
     if (m.head) out.push({ label: "New Branch…", icon: "branch", act: naming({ what: "branch", at: m.head, go: true }) });
-    if (m.hub) out.push(web("Open on GitHub", m.hub, true));
   }
   return out;
 }
