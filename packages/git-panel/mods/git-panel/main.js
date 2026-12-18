@@ -17,7 +17,7 @@
 
 import { View, div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, watchFolder, theme, settings, props, openOverlay, nextCommand, run, shared, setShared, layout, checking, window as app } from "herdr";
+import { spaces, panes, focused, exec, hc, watchFolder, theme, settings, props, openOverlay, nextCommand, run, shared, setShared, layout, checking, window as app } from "herdr";
 import Menu, { any, height } from "./menu.js";
 import Naming from "./naming.js";
 import BranchPicker, { missingUpstreamBadge } from "./review-base.js";
@@ -29,6 +29,8 @@ import * as git from "./git.js";
 import * as checkout from "./checkout.js";
 import { sections, isFolded } from "./refs.js";
 import { layout as lanes, TOP, MID } from "./lanes.js";
+// herdrMod fork: the all-repositories view (sections, pins, ticks, update main).
+import * as repos from "./repos.js";
 
 const MOD = "git-panel";
 // The diff pane and the editor: what they read in shared state.
@@ -65,6 +67,10 @@ const DEPTH = 6, SURVEY_EVERY = 300000;
 // often, and not sooner than ten times as long as the last round took; for the first PEEK_MOST
 // of them, PEEK_AT_ONCE at a time. Up to STRIP_MOST are shown as a strip under the header.
 const PEEK_EVERY = 30000, PEEK_MOST = 12, PEEK_AT_ONCE = 4, STRIP_MOST = 6;
+// herdrMod fork: in the all-repositories view, the files drawn per list of a section (twelve
+// repositories at FILES each would outlast the render's time limit), and the commits read per
+// repository for the graph view's groups.
+const SECTION_FILES = 40, REPO_COMMITS = 10;
 // No request runs longer than this (ops.js waits two minutes for the network). One still
 // marked as running after it was cut off (the mod was reloaded under it), and is let go.
 const BUSY_MOST = 135000;
@@ -97,18 +103,37 @@ const branchPill = (p) => p.kind === "head" || p.kind === "remote";
 // focused) it is the tab's first terminal's, else the space's first terminal's. The space's
 // `folder` is the last resort: it is where the space was made, often another project.
 const held = new Map();
+// herdrMod fork: Herdr's folder for a terminal is the shell's last report: a program started with
+// `cd repo && claude` runs elsewhere. herdr-core knows the running program's own folder: asked at
+// most every LIVE_MS per terminal, in the background; until it answers, Herdr's. As in file-explorer.
+const LIVE_MS = 2000, live = new Map(); // terminal -> { cwd, at, asking }
+function liveFolder(terminal, reported) {
+  if (!terminal || !reported) return reported;
+  let seen = live.get(terminal);
+  if (!seen) live.set(terminal, (seen = { cwd: null, at: 0, asking: false }));
+  if (!seen.asking && Date.now() - seen.at > LIVE_MS) {
+    seen.asking = true;
+    hc(["get", terminal, "--json"])
+      .then((r) => { try { seen.cwd = JSON.parse(r.stdout)?.foreground?.cwd || null; } catch { seen.cwd = null; } })
+      .catch(() => {})
+      .finally(() => { seen.asking = false; seen.at = Date.now(); });
+  }
+  return seen.cwd ?? reported;
+}
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
   const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
   if (pane?.mod && held.has(pane.tab)) return held.get(pane.tab);
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  const at = { cwd: pane?.cwd || f?.cwd || terminalFolder(space, pane?.tab ?? f?.tab) || space?.folder, on };
+  const own = pane && !pane.mod ? liveFolder(pane.terminal, pane.cwd) : f?.pane === null ? liveFolder(f.terminal, f.cwd) : null; // herdrMod fork
+  const at = { cwd: own || pane?.cwd || f?.cwd || terminalFolder(space, pane?.tab ?? f?.tab) || space?.folder, on };
   if (pane && !pane.mod) held.set(pane.tab, at);
   return at;
 }
 function terminalFolder(space, tab) {
   const all = panes().filter((p) => p.terminal && p.cwd), tabs = new Set((space?.tabs ?? []).map((t) => t.id));
-  return (all.find((p) => p.tab === tab) ?? all.find((p) => tabs.has(p.tab)))?.cwd ?? null;
+  const p = all.find((p) => p.tab === tab) ?? all.find((p) => tabs.has(p.tab));
+  return p ? liveFolder(p.terminal, p.cwd) : null; // herdrMod fork
 }
 
 // Whether a copy of this mod in the layout is on screen: no block around it hidden, and every
@@ -172,6 +197,11 @@ export default class GitPanel extends View {
     // Which repository is shown for a folder, when it is not the one the folder is in:
     // { folder's key: top folder }.
     try { this.choice = JSON.parse(localStorage.getItem("choice") ?? "{}") ?? {}; } catch { this.choice = {}; }
+    // herdrMod fork: the all-repositories view, and each workspace's pins, hides and ticks
+    // ({ JSON [on, top]: { pinned, hidden, ticks? } }, repos.js).
+    this.everyRepo = localStorage.getItem("everyRepo") === "1";
+    try { this.repoPrefs = JSON.parse(localStorage.getItem("repoPrefs") ?? "{}") ?? {}; } catch { this.repoPrefs = {}; }
+    this.repoNotes = new Map();
     const split = Number(localStorage.getItem("split"));
     this.split = split > 0 && split < 1 ? split : null;
     this.surveys = new Map();
@@ -450,10 +480,12 @@ export default class GitPanel extends View {
     const survey = this.surveys.get(this.folder());
     if (!survey || survey.repos.length < 2 || survey.peeking) return;
     if (now - (survey.peekedAt ?? 0) < Math.max(PEEK_EVERY, (survey.peekCost ?? 0) * 10)) return;
-    survey.peeking = true;
-    const on = survey.on ?? null, roots = survey.repos.slice(0, PEEK_MOST).map((r) => r.root);
+    survey.peeking = true; survey.again = false;
+    const on = survey.on ?? null, roots = survey.repos.slice(0, PEEK_MOST).map((r) => r.root), every = this.every();
     cx.spawn(async (cx) => {
-      const began = Date.now(), states = {};
+      // herdrMod fork: the whole status is kept (`statuses`) for the all-repositories sections,
+      // and there each one's latest commits too (`commits`).
+      const began = Date.now(), states = {}, statuses = {}, commits = {};
       try {
         for (let i = 0; i < roots.length; i += PEEK_AT_ONCE) {
           await Promise.all(roots.slice(i, i + PEEK_AT_ONCE).map(async (root) => {
@@ -462,12 +494,18 @@ export default class GitPanel extends View {
               // herdrMod fork: one whose own config names filter programs is left out, not read.
               if (await git.namesFilterPrograms((args) => gitRead(args, at))) return;
               const r = await gitRead(git.statusArgs, at);
-              if (r.code === 0) states[root] = stands(git.parseStatus(r.stdout));
+              if (r.code !== 0) return;
+              const st = git.parseStatus(r.stdout);
+              states[root] = stands(st); statuses[root] = st;
+              if (every && st.oid) {
+                const log = await gitRead(repos.recentArgs(REPO_COMMITS), at);
+                commits[root] = log.code === 0 ? git.parseLog(log.stdout) : [];
+              }
             } catch { /* left out: the list shows it without */ }
           }));
         }
       } finally {
-        survey.states = states; survey.peekedAt = Date.now(); survey.peekCost = Date.now() - began; survey.peeking = false;
+        survey.states = states; survey.statuses = statuses; survey.commits = commits; survey.peekedAt = survey.again ? 0 : Date.now(); survey.peekCost = Date.now() - began; survey.peeking = false;
       }
       cx.notify();
     });
@@ -487,6 +525,134 @@ export default class GitPanel extends View {
     if (survey?.repos.some((r) => r.kind === "here" && r.root === to)) delete this.choice[folder]; else this.choice[folder] = to;
     this.remember("choice", JSON.stringify(this.choice));
     this.stale = true;
+  }
+
+  // ---- herdrMod fork: the all-repositories view (repos.js has its rules)
+
+  // Whether every repository found for the folder is shown, each as a section: as chosen, and
+  // only while there are several.
+  every() { return Boolean(this.everyRepo) && (this.surveys?.get(this.folder())?.repos.length ?? 0) > 1; }
+
+  toggleEvery() {
+    this.everyRepo = !this.everyRepo;
+    this.remember("everyRepo", this.everyRepo ? "1" : "");
+    this.repeek();
+  }
+
+  // The next tick reads every repository's status again, not PEEK_EVERY later: after a write.
+  // `again`: a round under way when it was asked doesn't count.
+  repeek() { const survey = this.surveys?.get(this.folder()); if (survey) { survey.peekedAt = 0; survey.again = true; } }
+
+  // A repository's parsed status: the one shown as read with the panel, the others by peek().
+  statusOf(root) { return root === this.root ? this.status : this.surveys?.get(this.folder())?.statuses?.[root] ?? null; }
+
+  // The sections ({ shown, hidden }, each { root, key, name, pinned, hidden }), the ticks, and
+  // where the workspace's choices are kept.
+  everyState() {
+    const survey = this.surveys.get(this.folder()), top = repos.workspaceTop(survey);
+    const key = JSON.stringify([this.on ?? null, top]), prefs = repos.readPrefs(this.repoPrefs[key]);
+    const sections = repos.order(survey?.repos ?? [], prefs, top);
+    const ticks = repos.ticked([...sections.shown, ...sections.hidden], prefs, (root) => this.statusOf(root));
+    return { survey, key, prefs, sections, ticks };
+  }
+
+  setPrefs(change) {
+    const { key, prefs } = this.everyState();
+    const next = { ...prefs, ...change };
+    if (next.ticks === undefined) delete next.ticks;
+    this.repoPrefs[key] = next;
+    this.remember("repoPrefs", JSON.stringify(this.repoPrefs));
+  }
+
+  togglePrefs(list, k) {
+    const { prefs } = this.everyState(), now = prefs[list];
+    this.setPrefs({ [list]: now.includes(k) ? now.filter((x) => x !== k) : [...now, k] });
+  }
+
+  toggleTick(k) {
+    const ticks = this.everyState().ticks;
+    if (!ticks.delete(k)) ticks.add(k);
+    this.setPrefs({ ticks: [...ticks] });
+  }
+
+  sectionRoots() {
+    const { sections } = this.everyState();
+    return new Set([...sections.shown, ...sections.hidden].map((s) => s.root));
+  }
+
+  // One message, a commit in each ticked shown repository; one that fails stops none of the others,
+  // and is named in the note and under its section. The draft goes only when all went well.
+  commitTicked(cx) {
+    const message = this.message.trim();
+    if (!message || this.busy) return;
+    const { sections, ticks } = this.everyState(), on = this.on;
+    // A hidden section draws no tick: nothing is committed there. Only one whose status was read:
+    // the gate on filter programs ran for it.
+    const chosen = sections.shown.filter((s) => ticks.has(s.key) && this.statusOf(s.root));
+    if (!chosen.length) return;
+    const key = this.draftKey, draft = this.drafts.get(key), revision = draft?.revision;
+    this.busy = "commit"; this.busyAt = Date.now(); this.note = null;
+    for (const s of chosen) this.repoNotes.delete(s.root);
+    cx.spawn(async (cx) => {
+      // Each one's status read again: what peek() read may be half a minute old, and whether the
+      // commit takes what is staged or everything is decided from it.
+      const fresh = {};
+      await Promise.all(chosen.map(async (s) => {
+        try { const r = await gitRead(git.statusArgs, { cwd: s.root, on }); if (r.code === 0) fresh[s.root] = git.parseStatus(r.stdout); } catch {}
+      }));
+      const list = repos.commitRequests(chosen, ticks, (root) => fresh[root] ?? null, message, on);
+      const results = list.length ? await repos.runEach(list, (q) => ops.perform(q)) : [];
+      this.busy = null;
+      if (!list.length) { this.note = { error: "Nothing to commit in the ticked repositories", at: Date.now() }; cx.notify(); return; }
+      for (const x of results) if (x.error) this.repoNotes.set(x.root, { text: x.error, error: true });
+      const said = repos.summary(results, "Committed to");
+      if (said.error) this.note = { error: said.error, at: Date.now() };
+      else {
+        this.say(said.text);
+        if (key && draft?.revision === revision && draft.text.trim() === message) this.setDraft(key, "");
+        // Back to the default: the next commit goes where something is staged.
+        this.setPrefs({ ticks: undefined });
+      }
+      this.repeek(); this.stale = true; this.refresh(cx); cx.notify();
+    });
+  }
+
+  // Fetch & update main: each shown section's repository, PEEK_AT_ONCE at a time (repos.js,
+  // updateRepo()). Only one whose status was read: the gate on filter programs ran for it.
+  updateAll(cx) {
+    if (this.busy) return;
+    const list = this.everyState().sections.shown.filter((s) => this.statusOf(s.root)), on = this.on;
+    if (!list.length) return;
+    this.busy = "update"; this.busyAt = Date.now(); this.note = null;
+    for (const s of list) this.repoNotes.delete(s.root);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const results = [];
+      for (let i = 0; i < list.length; i += PEEK_AT_ONCE) {
+        results.push(...await Promise.all(list.slice(i, i + PEEK_AT_ONCE).map((s) =>
+          repos.updateRepo(s, this.statusOf(s.root), on, (args) => gitRead(args, { cwd: s.root, on }), (r) => ops.perform(r)))));
+        cx.notify();
+      }
+      this.busy = null;
+      for (const x of results) this.repoNotes.set(x.root, x.error ? { text: x.error, error: true } : { text: x.note });
+      const said = repos.summary(results, "Updated");
+      this.note = said.error ? { error: said.error, at: Date.now() } : { text: said.text, at: Date.now() };
+      this.repeek(); this.stale = true; this.refresh(cx); cx.notify();
+    });
+  }
+
+  // A section's branch menu: the branch picker with that repository's local branches. Enter or
+  // a click leaves a `pick-branch` request, run as a `switch` there (act()).
+  repoBranches(s) {
+    const on = this.on, st = this.statusOf(s.root);
+    this.spawn(async (cx) => {
+      const r = await gitRead(git.refArgs, { cwd: s.root, on });
+      if (r.code !== 0) { this.repoNotes.set(s.root, { text: r.stderr.trim() || "The branches could not be read", error: true }); cx.notify(); return; }
+      const recent = (a, b) => Number(Boolean(b.current)) - Number(Boolean(a.current)) || b.time - a.time || a.name.localeCompare(b.name);
+      const refs = git.parseRefs(r.stdout, []).heads
+        .map((h) => ({ ...h, ref: `refs/heads/${h.name}`, current: h.name === st?.branch, remote: false })).sort(recent);
+      openOverlay({ mod: MOD, kind: "dialog", width: 540, height: 430, props: { branchPicker: { root: s.root, on, branch: st?.branch ?? null, refs } } });
+    });
   }
 
   // The rows of the graph, from the commits read (`limit`: as many as were asked for). What is
@@ -594,8 +760,9 @@ export default class GitPanel extends View {
 
   async act(r, cx) {
     if (r.op === "copy") { cx.write_to_clipboard(String(r.text ?? "")); this.say("Copied"); return; }
-    if (r.op === "edit") { this.edit(r.path); return; }
-    if (r.op === "history") { this.fileHistory(r.path, r.tab); return; }
+    // herdrMod fork: the file's own repository, which in the all-repositories view may be another.
+    if (r.op === "edit") { this.edit(r.path, r.root); return; }
+    if (r.op === "history") { this.fileHistory(r.path, r.tab, r.root); return; }
     if (r.op === "choose-review-base") { this.branches(r); return; }
     if (r.op === "review-branch") {
       this.pane(DIFF, { root: this.root, source: { kind: "branch", branch: r.branch, base: r.base } }, r.tab);
@@ -613,6 +780,9 @@ export default class GitPanel extends View {
       if (this.details.get(this.wanted.key)?.loading === false) this.first();
       return;
     }
+    // herdrMod fork: from a section's branch menu, another repository's local branch, whose refs
+    // the panel never read: a plain switch, checked against what the menu showed.
+    if (r.op === "pick-branch" && r.root !== this.root) { if (!r.row?.remote) await this.act({ ...r, op: "switch", branch: r.row?.name }, cx); return; }
     if (r.op === "pick-branch") { await this.pickBranch(r, cx); return; }
     if (r.op === "repo") { this.choose(r.to); this.refresh(cx); return; }
     if (r.op === "open-checkout") { await this.openCheckout(r, cx); return; }
@@ -629,6 +799,17 @@ export default class GitPanel extends View {
     // first left `busy` set until BUSY_MOST, and every button off. A newer job's is left alone.
     if (this.job !== r) return;
     this.job = null; this.busy = null;
+    // herdrMod fork: in the all-repositories view a request for another section's repository is
+    // said under that section, and every section is read again at the next tick.
+    if (this.every()) {
+      this.repeek();
+      if (r.root !== this.root) {
+        if (done.error) this.repoNotes.set(r.root, { text: done.error, error: true });
+        else if (done.note) this.repoNotes.set(r.root, { text: done.note });
+        else this.repoNotes.delete(r.root);
+        return;
+      }
+    }
     if (key !== this.draftKey) return;
     if (done.unmerged) {
       openOverlay({ mod: MOD, kind: "dialog", width: 440, height: 188, props: { confirm: {
@@ -740,6 +921,7 @@ export default class GitPanel extends View {
   }
 
   commit(cx) {
+    if (this.every()) { this.commitTicked(cx); return; } // herdrMod fork
     const message = this.message.trim(), st = this.status;
     if (!message || this.busy || !(st.staged.length + st.unstaged.length)) return;
     // With nothing staged, everything is committed: the common case needs no staging.
@@ -879,8 +1061,10 @@ export default class GitPanel extends View {
 
   menu(m) {
     const all = { ...this.about(), tab: focused()?.tab, ...m };
+    // herdrMod fork: a section's file carries its own repository's status (`st`).
+    delete all.st;
     if (m.kind === "work" || (m.kind === "file" && m.work)) {
-      const { staged, unstaged } = this.status;
+      const { staged, unstaged } = m.st ?? this.status;
       all.untrackedOnly = !staged.length && unstaged.every((file) => file.mark === "U");
     }
     if (this.root && any(all)) openOverlay({ mod: MOD, kind: "popup", width: m.kind === "repos" ? 360 : 268, height: height(all), props: { menu: all } });
@@ -922,17 +1106,18 @@ export default class GitPanel extends View {
     this.pane(DIFF, { root: this.root, source, path, group: group ?? null }, tab);
   }
 
-  edit(path) {
-    this.pane(EDITOR, { path: `${this.root}/${path}` });
+  edit(path, root = this.root) {
+    this.pane(EDITOR, { path: `${root ?? this.root}/${path}` }); // herdrMod fork: `root`
   }
 
   // Shows the commits that changed a file, in the tab's diff pane. From a commit's file, or
   // one of a comparison, that commit (the newer one) is the one shown first.
   // `tab`: only when that tab is still the focused one (a menu's choice, answered later).
-  fileHistory(path, tab) {
-    const s = this.sel, pair = this.pair();
+  fileHistory(path, tab, root = this.root) {
+    // herdrMod fork: another repository's file (a section's) has no selected commit here.
+    const mine = (root ?? this.root) === this.root, s = mine ? this.sel : null, pair = mine ? this.pair() : null;
     const at = pair ? pair.to.sha : s?.kind === "commit" ? s.sha : null;
-    this.pane(DIFF, { root: this.root, source: { kind: "history", path, ...(at ? { at } : {}) } }, tab);
+    this.pane(DIFF, { root: root ?? this.root, source: { kind: "history", path, ...(at ? { at } : {}) } }, tab);
   }
 
   // ---- drawing
@@ -1080,6 +1265,7 @@ export default class GitPanel extends View {
     const off = Boolean(o.off || this.busy);
     return h_flex().id(id).flex_none().h(24).px(o.label ? 6 : 5).gap(3).items_center().rounded(6).text_size(11).text_color(off ? t.dim : t.muted).tooltip(tip)
       .when(!off, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
+      .when(Boolean(o.on), (e) => e.bg(t.selected).text_color(t.foreground)) // herdrMod fork: a toggle that is on
       // A button in a row: the click is not the row's too.
       .on_click((_e, cx) => { cx.stop_propagation(); if (!off && this.settled()) act(cx); cx.notify(); })
       .child(o.spin ? svg(CHROME("spinner")).size(13).flex_none().spin(900) : svg(icon).size(13).flex_none())
@@ -1091,7 +1277,8 @@ export default class GitPanel extends View {
     const note = this.note;
     const name = this.root ? base(this.root) : "";
     const survey = this.surveys.get(this.folder()), repos = survey?.repos ?? [], many = Boolean(this.root) && repos.length > 1;
-    const states = many ? this.states(survey) : {}, strip = many && repos.length <= STRIP_MOST;
+    const every = this.every(); // herdrMod fork
+    const states = many ? this.states(survey) : {}, strip = many && repos.length <= STRIP_MOST && !every;
     const branch = st.branch ?? (st.oid ? `detached at ${short(st.oid)}` : this.root ? "no commits yet" : "");
     const tab = (view, label) => div().id(`git-view-${view}`).px(9).h(22).flex().items_center().rounded(6).text_size(11.5).cursor_pointer()
       .when(this.view === view, (e) => e.bg(t.selected).text_color(t.foreground)).when(this.view !== view, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
@@ -1108,7 +1295,13 @@ export default class GitPanel extends View {
             .child(div().min_w(0).truncate().child(name)).child(svg(CHROME("chevron-down")).size(11).flex_none())
           : div().flex_shrink(1).min_w(0).truncate().text_size(11.5).text_color(t.dim).child(name))
         .child(div().flex_1())
-        .when(Boolean(this.root), (e) => e
+        // herdrMod fork: every repository at once, and in that view one action that updates them all.
+        .when(many, (e) => e.child(this.button(t, "git-every", CHROME("layers"), every ? "Show one repository" : "Show every repository here, each as a section",
+          () => this.toggleEvery(), { label: "All", on: every })))
+        .when(Boolean(this.root) && every, (e) => e
+          .child(this.button(t, "git-update", ICON("fetch"), "Fetch every shown repository and fast-forward its default branch", (cx) => this.updateAll(cx),
+            { label: "Update", spin: this.busy === "update" })))
+        .when(Boolean(this.root) && !every, (e) => e
           .child(this.button(t, "git-fetch", ICON("fetch"), "Fetch every remote", (cx) => this.ask({ op: "fetch" }, cx), { spin: this.busy === "fetch" }))
           .child(this.button(t, "git-pull", ICON("down"), h?.upstream ? `Pull from ${h.upstream} (fast-forward only)` : "No upstream branch to pull from", (cx) => this.pull(cx),
             { off: !h?.upstream || h.gone, label: st.behind ? String(st.behind) : null, spin: this.busy === "pull" }))
@@ -1312,7 +1505,8 @@ export default class GitPanel extends View {
       .child(div().w(10).flex_none().text_size(11).text_color(markColor(t, f.mark)).child(f.mark))
       .child(div().flex_none().max_w(190).truncate().child(base(f.path)))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(dir))
-      .when(hot && Boolean(o.act), (e) => e.child(this.button(t, `${id}-act`, o.act.icon, o.act.tip, o.act.run)))
+      // herdrMod fork: `o.act` may be a list (a section's file: its diff, and stage or unstage).
+      .when(hot && Boolean(o.act), (e) => e.children([o.act].flat().filter(Boolean).map((a, i) => this.button(t, `${id}-act${i || ""}`, a.icon, a.tip, a.run))))
       .when(!(hot && o.act) && f.add > 0, (e) => e.child(div().flex_none().text_size(11).text_color(t.ansi2).child(`+${f.add}`)))
       .when(!(hot && o.act) && f.del > 0, (e) => e.child(div().flex_none().text_size(11).text_color(t.ansi1).child(`−${f.del}`)));
   }
@@ -1357,12 +1551,7 @@ export default class GitPanel extends View {
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("git-work").absolute().inset_0().overflow_y_scroll().p(6).children(rows))
         .child(Scrollbar.vertical("git-work").absolute().inset_0()))
-      .child(v_flex().flex_none().px(10).pt(10).border_t(1).border_color(t.border)
-        .child(h_flex().id("git-message").min_w(0).min_h(32).px(10).py(6).items_start().rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text()
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          // Cmd+Enter (Ctrl+Enter on Windows and Linux), should the field pass it on instead of saying "submit".
-          .on_key_down((e, cx) => { if (e.key === "enter" && (app()?.platform === "macos" ? e.modifiers?.platform : e.modifiers?.control)) { this.commit(cx); cx.stop_propagation(); cx.notify(); } })
-          .child(div().flex_1().min_w(0).child(Textarea.new(this.input).w_full().text_size(12).text_color(t.foreground)))))
+      .child(this.messageBox(t))
       .child(h_flex().flex_none().px(10).py(8).gap(6).items_center().justify_end()
         .child(offering
           ? h_flex().id("git-offer-push").h(32).px(12).gap(5).flex_none().items_center().rounded(8).bg(pushable ? t.solid : t.raised).text_color(pushable ? t.solid_foreground : t.dim).text_size(12)
@@ -1373,6 +1562,121 @@ export default class GitPanel extends View {
             .tooltip("Commit (Cmd+Enter in the message)")
             .when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => { this.commit(cx); cx.notify(); })
             .child(this.busy === "commit" ? "Committing…" : commitLabel)));
+  }
+
+  // The commit message field. herdrMod fork: its own method, for the all-repositories view too.
+  messageBox(t) {
+    return v_flex().flex_none().px(10).pt(10).border_t(1).border_color(t.border)
+      .child(h_flex().id("git-message").min_w(0).min_h(32).px(10).py(6).items_start().rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text()
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        // Cmd+Enter (Ctrl+Enter on Windows and Linux), should the field pass it on instead of saying "submit".
+        .on_key_down((e, cx) => { if (e.key === "enter" && (app()?.platform === "macos" ? e.modifiers?.platform : e.modifiers?.control)) { this.commit(cx); cx.stop_propagation(); cx.notify(); } })
+        .child(div().flex_1().min_w(0).child(Textarea.new(this.input).w_full().text_size(12).text_color(t.foreground))));
+  }
+
+  // ---- herdrMod fork: the all-repositories view's drawing
+
+  // A section's head: the commit tick, its name, its branch (a click opens its branch menu),
+  // ahead and behind, how many files changed, and pin and hide. `i`: its place, for the ids.
+  repoHead(t, s, i, st, ticks) {
+    const ticked = ticks.has(s.key), changes = st ? new Set([...st.staged, ...st.unstaged].map((f) => f.path)).size : 0;
+    const note = this.repoNotes.get(s.root);
+    const branch = st ? st.branch ?? (st.oid ? `detached at ${short(st.oid)}` : "no commits yet") : "";
+    return v_flex().flex_none().when(i > 0, (e) => e.mt(4).pt(4).border_t(1).border_color(t.border))
+      .child(h_flex().id(`git-sec-${i}`).flex_none().h(ROW).px(6).gap(6).items_center().min_w(0)
+        .when(!s.hidden, (e) => e.child(div().id(`git-tick-${i}`).size(14).flex_none().flex().items_center().justify_center().rounded(3).border_1()
+          .border_color(ticked ? t.accent : t.border).when(ticked, (x) => x.bg(t.accent)).cursor_pointer()
+          .tooltip(ticked ? "In the next commit: click to leave it out" : "Click to commit to this repository too")
+          .on_click((_e, cx) => { this.toggleTick(s.key); cx.notify(); })
+          .when(ticked, (x) => x.child(svg(CHROME("check")).size(11).text_color(t.background)))))
+        .child(div().flex_shrink(1).min_w(30).truncate().font_medium().tooltip(s.root).child(s.name))
+        .when(Boolean(branch), (e) => e.child(h_flex().id(`git-sec-branch-${i}`).flex_shrink(1).min_w(0).max_w(140).h(20).px(3).gap(3).items_center().rounded(5)
+          .text_size(11).text_color(t.muted).cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip("Switch branch…")
+          .on_click((_e, cx) => { this.repoBranches(s); cx.notify(); })
+          .child(svg(CHROME("git-branch")).size(11).flex_none()).child(div().min_w(0).truncate().child(branch))))
+        .when(Boolean(st?.ahead), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.dim).child(`↑${st.ahead}`)))
+        .when(Boolean(st?.behind), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.dim).child(`↓${st.behind}`)))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(!st ? "not read" : changes ? `${changes} changed` : ""))
+        .child(this.button(t, `git-pin-${i}`, CHROME(s.pinned ? "pin-off" : "pin"), s.pinned ? "Unpin" : "Pin to the top", () => this.togglePrefs("pinned", s.key)))
+        .child(this.button(t, `git-hide-${i}`, CHROME(s.hidden ? "square" : "archive"), s.hidden ? "Show it again" : "Hide it, under Hidden at the end", () => this.togglePrefs("hidden", s.key))))
+      .when(Boolean(note), (e) => e.child(div().flex_none().px(8).pb(4).text_size(11).text_color(note.error ? t.ansi1 : t.muted).child(note.text)));
+  }
+
+  // A section's files, as the single view lists them. A click opens the file in the editor (a
+  // deleted one: its diff); the buttons show its diff and stage or unstage it, in its repository.
+  repoFiles(t, s, i, st) {
+    const here = { branch: st.branch }, at = { root: s.root, on: this.on };
+    const stats = s.root === this.root ? this.stats : { staged: {}, unstaged: {} };
+    const diff = (path, group) => this.pane(DIFF, { root: s.root, source: { kind: "work" }, path, group });
+    const list = (group, files) => files.slice(0, SECTION_FILES).map((f, j) => this.file(t, `git-s${i}-${group}-${j}`, { ...f, ...(stats[group][f.path] ?? {}) }, {
+      click: () => (f.mark === "D" ? diff(f.path, group) : this.edit(f.path, s.root)),
+      menu: () => this.menu({ kind: "file", path: f.path, mark: f.mark, staged: group === "staged", work: true, ...at, branch: st.branch, head: st.oid, remotes: [], st,
+        both: st.staged.some((x) => x.path === f.path) && st.unstaged.some((x) => x.path === f.path) }),
+      act: [
+        { icon: CHROME("git-compare"), tip: "Show the diff", run: () => diff(f.path, group) },
+        f.mark === "!" ? null : group === "staged"
+          ? { icon: CHROME("minus"), tip: "Unstage", run: (cx) => this.ask({ op: "unstage", paths: [f.path], ...at, expect: here }, cx) }
+          : { icon: CHROME("plus"), tip: "Stage", run: (cx) => this.ask({ op: "stage", paths: [f.path], ...at, expect: here }, cx) },
+      ],
+    }));
+    const more = (files) => (files.length > SECTION_FILES ? [div().flex_none().px(8).h(22).text_size(11).text_color(t.dim).child(`and ${files.length - SECTION_FILES} more`)] : []);
+    const rows = [];
+    if (st.staged.length) rows.push(this.heading(t, `Staged · ${st.staged.length}`), ...list("staged", st.staged), ...more(st.staged));
+    if (st.unstaged.length) rows.push(this.heading(t, `${st.staged.length ? "Not staged" : "Changes"} · ${st.unstaged.length}`), ...list("unstaged", st.unstaged), ...more(st.unstaged));
+    return rows;
+  }
+
+  // The lower half in the all-repositories view: a section per repository, shown ones first,
+  // then the hidden ones folded under one heading; then the message and Commit to the ticked.
+  everyWork(t) {
+    const { sections, ticks } = this.everyState(), rows = [];
+    sections.shown.forEach((s, i) => {
+      const st = this.statusOf(s.root);
+      rows.push(this.repoHead(t, s, i, st, ticks));
+      // A repository with nothing to commit is its head alone.
+      if (st && st.staged.length + st.unstaged.length) rows.push(...this.repoFiles(t, s, i, st));
+    });
+    if (sections.hidden.length) {
+      const folded = this.folded["repos-hidden"] ?? true;
+      rows.push(h_flex().id("git-sec-hidden").flex_none().h(ROW).mt(4).px(6).gap(6).items_center().border_t(1).border_color(t.border)
+        .text_size(11).text_color(t.muted).cursor_pointer().hover((x) => x.text_color(t.foreground))
+        .on_click((_e, cx) => { this.folded["repos-hidden"] = !folded; this.remember("folded", JSON.stringify(this.folded)); cx.notify(); })
+        .child(svg(CHROME(folded ? "chevron-right" : "chevron-down")).size(11).flex_none().text_color(t.dim))
+        .child(div().font_medium().child("HIDDEN")).child(div().text_color(t.dim).child(String(sections.hidden.length))));
+      if (!folded) sections.hidden.forEach((s, j) => rows.push(this.repoHead(t, s, sections.shown.length + j + 1, this.statusOf(s.root), ticks)));
+    }
+    const count = repos.commitRequests(sections.shown, ticks, (root) => this.statusOf(root), "-", this.on).length;
+    const enabled = Boolean(this.message.trim() && count && !this.busy);
+    return v_flex().size_full().min_h(0)
+      .child(div().flex_1().min_h(0).relative()
+        .child(v_flex().id("git-sections").absolute().inset_0().overflow_y_scroll().p(6).children(rows))
+        .child(Scrollbar.vertical("git-sections").absolute().inset_0()))
+      .child(this.messageBox(t))
+      .child(h_flex().flex_none().px(10).py(8).gap(6).items_center().justify_end()
+        .child(div().id("git-commit").h(32).px(12).flex().flex_none().items_center().rounded(8).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12)
+          .tooltip("Commit to every ticked repository (Cmd+Enter in the message)")
+          .when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => { this.commit(cx); cx.notify(); })
+          .child(this.busy === "commit" ? "Committing…" : count ? `Commit to ${count} repositor${count === 1 ? "y" : "ies"}` : "Tick a repository to commit to")));
+  }
+
+  // The graph view in the all-repositories view: a group per shown repository with its latest
+  // commits. A click opens the commit in the diff pane, in that repository.
+  everyCommits(t) {
+    const { survey, sections } = this.everyState(), rows = [];
+    sections.shown.forEach((s, i) => {
+      const st = this.statusOf(s.root), list = survey?.commits?.[s.root];
+      const after = [st?.branch ? div().text_color(t.muted).child(st.branch) : null, st?.ahead ? div().child(`↑${st.ahead}`) : null, st?.behind ? div().child(`↓${st.behind}`) : null].filter(Boolean);
+      rows.push(v_flex().flex_none().when(i > 0, (e) => e.mt(4).border_t(1).border_color(t.border)).child(this.heading(t, s.name, after)));
+      if (!list) { rows.push(div().flex_none().px(8).h(22).text_size(11).text_color(t.dim).child(st?.oid === null ? "No commits yet" : "Reading…")); return; }
+      list.forEach((c, j) => rows.push(h_flex().id(`git-rc-${i}-${j}`).flex_none().h(ROW).px(8).gap(6).items_center().rounded(6).cursor_pointer().hover((x) => x.bg(t.hover))
+        .on_click((_e, cx) => { this.pane(DIFF, { root: s.root, source: { kind: "commit", sha: c.sha, parent: c.parents[0] ?? null, title: c.subject, sub: `${short(c.sha)} · ${c.author} · ${git.when(c.time)}` }, path: null, group: null }); cx.notify(); })
+        .child(div().flex_1().min_w(0).truncate().text_color(c.parents.length > 1 ? t.muted : t.foreground).child(c.subject))
+        .child(this.author(c.author, t))
+        .child(div().flex_none().min_w(AGO).flex().justify_end().text_size(10.5).text_color(t.dim).child(git.ago(c.time)))));
+    });
+    return div().flex_1().min_h(0).relative()
+      .child(v_flex().id("git-repo-commits").absolute().inset_0().overflow_y_scroll().p(6).children(rows))
+      .child(Scrollbar.vertical("git-repo-commits").absolute().inset_0());
   }
 
   // The files of a commit or a stash, under what is said about it.
@@ -1396,6 +1700,8 @@ export default class GitPanel extends View {
 
   detail(t) {
     const s = this.sel;
+    // herdrMod fork: the sections, in the Graph view; a stash's files only in Refs, which can put them away.
+    if (this.every() && this.view !== "refs") return this.everyWork(t);
     if (!s) return div().p(14).text_size(12).text_color(t.dim).child(this.root ? "Select a commit to see what it changed" : "");
     if (s.kind === "work") return this.work(t);
     if (s.kind === "stash") {
@@ -1496,13 +1802,19 @@ export default class GitPanel extends View {
     const shown = this.shows();
     if (shown && this.key() !== this.context) this.after(cx, async (cx) => { if (this.key() !== this.context) this.refresh(cx); });
     const index = shown && shared("git-panel.index-changed");
+    // herdrMod fork: a hunk staged in a section's repository: the sections are read again.
+    if (index && index.at !== this.indexChange && index.root !== this.root && (index.on ?? null) === this.on && this.every() && this.sectionRoots().has(index.root)) {
+      this.indexChange = index.at;
+      this.repeek();
+    }
     if (index && index.at !== this.indexChange && index.root === this.root && (index.on ?? null) === this.on) {
       this.indexChange = index.at;
       this.after(cx, async (cx) => { this.stale = true; this.refresh(cx); });
     }
     // A menu or a dialog left something to do. Taken in a task: only one copy gets it.
     if (ops.waiting()) this.after(cx, async (cx) => {
-      const r = ops.take((r) => r.root === this.root && (r.on ?? null) === (this.on ?? null));
+      // herdrMod fork: in the all-repositories view, one for any section's repository too.
+      const r = ops.take((r) => (r.on ?? null) === (this.on ?? null) && (r.root === this.root || (this.every() && this.sectionRoots().has(r.root))));
       if (r) { await this.act(r, cx); cx.notify(); }
     });
     const t = theme();
@@ -1531,7 +1843,7 @@ export default class GitPanel extends View {
       .child(this.head(t));
     if (!this.root) el.child(div().p(14).text_color(t.dim).child(this.error ?? (this.loading ? "Reading the repository…" : "No folder")));
     else el
-      .child(this.view === "refs" ? this.refs(t) : this.graph(t))
+      .child(this.view === "refs" ? this.refs(t) : this.every() ? this.everyCommits(t) : this.graph(t)) // herdrMod fork: everyCommits
       // Under the Refs list only for a stash, whose files the list can't show: a branch's
       // row says what its commit is, and the list has the panel's height for itself.
       .when(this.view !== "refs" || this.sel?.kind === "stash", (e) => e
